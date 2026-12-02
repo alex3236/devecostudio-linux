@@ -540,9 +540,22 @@ package() {
   mkdir -p "$pkgdir/usr/bin"
   ln -sf /opt/devecostudio/sdk/default/openharmony/toolchains/hdc "$pkgdir/usr/bin/hdc"
 
-  # ── Sign path fix (some Huawei plugins expect macOS-style path) ──
-  mkdir -p "$_pkg/jbr/Contents/Home"
-  ln -sf ../../bin "$_pkg/jbr/Contents/Home/bin"
+  # ── Sign path fix (some Huawei plugins expect the macOS-style JDK path) ──
+  # AutoGenerateKeyCSRUtil.getToolPath() uses `isMac || isLinux` and builds
+  # <IDE home>/jbr/Contents/Home/bin, then requires keytool inside it (the CSR
+  # step also resolves java there). Automatic signing fails with
+  # "No available JDK is found." / "生成私钥时发生错误。" when that path is not
+  # a populated JDK bin dir. Per-file symlinks, not one link for the directory:
+  # a directory symlink round-tripped through the deb came out as an empty real
+  # directory on installed systems, and `ln -sf` into an existing directory
+  # silently creates bin/bin instead of replacing it.
+  rm -rf "$_pkg/jbr/Contents"
+  mkdir -p "$_pkg/jbr/Contents/Home/bin"
+  for _jbt in "$_pkg/jbr/bin/"*; do
+    if [[ -f "$_jbt" ]]; then
+      ln -s "../../../bin/$(basename "$_jbt")" "$_pkg/jbr/Contents/Home/bin/$(basename "$_jbt")"
+    fi
+  done
 
   # ── Wrapper script ──
   cat "$startdir/scripts/devecostudio.sh" > "$_pkg/bin/devecostudio.sh"

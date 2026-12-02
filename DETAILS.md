@@ -424,8 +424,15 @@ subdirectory is never named), `lib/jna/$_jna_dir/libjnidispatch.so` (`amd64` /
 `aarch64`), and `lib/skiko-awt-runtime-all` (26.0.0 added this dir; the Mac DMG
 ships a `.dylib`, replaced by the Linux version — the archive already holds
 only the matching arch, `libskiko-linux-x64.so` vs `libskiko-linux-arm64.so`).
-A mac-style `jbr/Contents/Home/bin` symlink exists because some Huawei plugins
-hardcode that path.
+A mac-style `jbr/Contents/Home/bin` exists because some Huawei plugins hardcode
+that path — `AutoGenerateKeyCSRUtil.getToolPath()` uses `isMac || isLinux` and
+then requires `keytool` inside it (the CSR step resolves `java` there too), so
+automatic signing fails with "No available JDK is found." /
+"生成私钥时发生错误。" when the directory is empty. It is filled with one symlink
+per JDK tool (`keytool -> ../../../bin/keytool`, …) instead of a single link for
+the directory: the directory symlink round-tripped through the deb arrived as an
+empty real directory, and `ln -sf` into an existing directory silently creates
+`bin/bin` rather than replacing it.
 
 ### JCEF / CEF UI under Wayland
 
@@ -916,7 +923,7 @@ re-apply them after an upgrade (it used to `exit 1` there, so the old
 │   ├── devecostudio64-lin.vmoptions
 │   ├── idea.properties
 │   └── fsnotifier
-├── jbr/                        ← IDEA Linux JBR (+ Contents/Home/bin symlink)
+├── jbr/                        ← IDEA Linux JBR (+ Contents/Home/bin tool links)
 ├── lib/                        ← DMG jars + native/<linux-arch> + pty4j + jna + skiko
 ├── modules/
 ├── plugins/
