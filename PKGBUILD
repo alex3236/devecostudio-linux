@@ -1,4 +1,6 @@
 # Maintainer: alex3236 <me@alex3236.moe>
+# Contributor: Ding <michael19950415@outlook.com>
+# Contributor: YuanJie <wangjh2001@qq.com>
 #
 # === Manual downloads (place in same directory as PKGBUILD) ===
 # Both files must be renamed to the fixed names below (the filenames are
