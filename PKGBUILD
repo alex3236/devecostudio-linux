@@ -1,5 +1,4 @@
-# Maintainer: Your Name <you@example.com>
-# Contributor: alex3236
+# Maintainer: alex3236 <me@alex3236.moe>
 #
 # === Manual downloads (place in same directory as PKGBUILD) ===
 # Both files must be renamed to the fixed names below (the filenames are
@@ -24,6 +23,7 @@
 pkgname=devecostudio
 pkgdesc='Huawei DevEco Studio repackaged for Arch Linux'
 pkgver=26.0.1.450
+
 # DevEco's product-info.json buildNumber is 261.23567.138.36.2601450 — the
 # same IDEA platform base (261.23567) as 26.0.0.851, so the proven 2026.1.3
 # tarball (build 261.25134.95, same 261 branch) stays; only Huawei's own
@@ -32,6 +32,7 @@ _ideaver=2026.1.3
 _cpythonver=3.12.10
 _cpythonrel=20250409
 pkgrel=1
+
 # ── Target architecture ──
 # makepkg sets CARCH; build.sh exports it (defaults to the host, --arch to
 # override). Every native component comes from the target-arch archive (IDEA
@@ -72,11 +73,13 @@ case "$CARCH" in
     exit 1
     ;;
 esac
+
 # CI can pin the two user-supplied zips through MAC_ZIP_SHA256 /
 # CLI_ZIP_SHA256; by default they are 'SKIP' (see sha256sums below)
 _idea_url=https://download.jetbrains.com/idea/$_idea_file
 _py_file=cpython-${_cpythonver}+${_cpythonrel}-${_py_triple}-install_only.tar.gz
 _py_url=https://github.com/astral-sh/python-build-standalone/releases/download/${_cpythonrel}/${_py_file}
+
 # ── Optional Cangjie (仓颉) plugin + SDK, x86_64 only ──
 # Off by default. Set WITH_CANGJIE=true (or ./build.sh --with-cangjie, or the
 # CI input make_cangjie) and place both zips next to devecostudio-mac.zip /
@@ -91,6 +94,7 @@ _with_cangjie=${WITH_CANGJIE:-false}
 _pkgbuild_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 _cangjie_plugin_zip=""
 _cangjie_sdk_zip=""
+
 # Plain [[ -f ]] loops, not `ls glob1 glob2 | head -1`: ls exits 2 when any
 # operand is missing (e.g. only the mac plugin zip is supplied), and build.sh
 # sources this file under `set -euo pipefail`, so that would abort before any
@@ -104,14 +108,17 @@ if [[ "$_with_cangjie" == "true" && -n "$_cjarch" ]]; then
     if [[ -f "$_p" ]]; then _cangjie_sdk_zip="$_p"; break; fi
   done
 fi
+
 # ── CLI tool exposure ──
 # The bundled Huawei CLI tools (hvigorw, ohpm, hstack, codelinter, Emulator)
 # live under /opt/devecostudio/tools/bin/. Set _expose_cli_tools=false to
 # keep them out of /usr/bin entirely (use full paths instead).
 _expose_cli_tools=true
+
 # codelinter and Emulator are generic names that may collide with other
 # packages; prefix them with "h" unless you opt out.
 _hprefix_generic_tools=true
+
 # Shared scripts (single source of truth under scripts/); checked at the
 # start of prepare() so a missing file fails before any extraction.
 _shared_scripts=(
@@ -126,6 +133,7 @@ _shared_scripts=(
   'python3-wrapper'
   'append.vmoptions'
 )
+
 # Re-applies the extra-SDK patches after an install/upgrade (an upgrade
 # restores the pristine hvigor/IDE files); a no-op without an extra SDK.
 install=devecostudio.install
@@ -154,6 +162,7 @@ source=(
   "devecostudio.desktop"
   "${_py_file}::${_py_url}"
 )
+
 # The two Huawei zips default to 'SKIP': their download URLs are
 # signature-bearing and short-lived, and Huawei republishes the same version
 # with different bytes, so a pinned sum only ever breaks the build. Set
@@ -166,7 +175,10 @@ sha256sums=(
   "$_sha_python"
 )
 
-prepare() {
+
+# ── prepare(): extract the sources, assemble the optional bundles ──
+
+_prepare_check_inputs() {
   # Shared scripts (single source of truth under scripts/); fail early —
   # before any extraction — rather than producing a broken package.
   for _s in "${_shared_scripts[@]}"; do
@@ -196,7 +208,9 @@ prepare() {
   elif compgen -G "$_pkgbuild_dir/devecostudio-cangjie-plugin-*.zip" >/dev/null; then
     warning "Cangjie zips present but WITH_CANGJIE is not true — building without Cangjie"
   fi
+}
 
+_prepare_extract_mac() {
   # ── Extract Mac DMG ──
   msg2 "Extracting Mac DMG..."
   _dmg=$(find "$srcdir" -name '*.dmg' -type f | head -1)
@@ -221,7 +235,9 @@ prepare() {
     ls -la "$srcdir/mac_dmg/"
     exit 1
   fi
+}
 
+_prepare_locate_sources() {
   # ── Locate auto-extracted sources ──
   _idea=$(find "$srcdir" -mindepth 1 -maxdepth 1 -type d -name 'idea-IU-*' | head -1)
   if [[ ! -d "$_idea" ]]; then
@@ -236,7 +252,9 @@ prepare() {
     ls "$srcdir/"
     exit 1
   fi
+}
 
+_prepare_cangjie() {
   # ── Optional Cangjie plugin + SDK (x86_64 only) ──
   # The plugin's jars are host-independent (the mac and windows zips carry the
   # same bytes); only the nested SDK zip and bin/dap_server-* are per-platform.
@@ -249,6 +267,7 @@ prepare() {
     _cj="$srcdir/cangjie"
     rm -rf "$_cj"
     mkdir -p "$_cj"
+
     # unzip, not 7z: the SDK carries symlinks (cjc-frontend -> cjc,
     # cjdb -> ../../third_party/llvm/bin/lldb) that 7z drops (issue #10).
     unzip -q "$_cangjie_plugin_zip" -d "$_cj/plugin"
@@ -269,6 +288,7 @@ prepare() {
       error "Cangjie: api/modules missing from both the Linux SDK and the host bundle"
       exit 1
     fi
+
     # Verify the assembled tree actually runs here (wrong-arch zip, broken
     # download, missing api/modules): fail before packaging, not at runtime.
     _cjn=$(find "$_cjsdk/api/modules" -type f -name '*.cj*' | wc -l)
@@ -288,6 +308,7 @@ prepare() {
     fi
     _cjv=$(printf '%s\n' "$_cjv" | head -1)
     msg2 "Cangjie: $_cjn api/modules files; $_cjv"
+
     # Drop the per-platform bits from the plugin and give it the name it will
     # carry under plugins/ (the IDE does not care, the path just stays stable).
     _cjplugdir=$(find "$_cj/plugin" -mindepth 1 -maxdepth 1 -type d | head -1)
@@ -300,20 +321,17 @@ prepare() {
   fi
 }
 
-package() {
-  local _mac="$srcdir/mac_dmg/DevEco-Studio/DevEco-Studio.app/Contents"
-  local _idea=$(find "$srcdir" -mindepth 1 -maxdepth 1 -type d -name 'idea-IU-*' | head -1)
-  local _cli="$srcdir/command-line-tools"
-  local _pkg="$pkgdir/opt/devecostudio"
-  local _scripts=(devecostudio.sh install-extra-sdk.sh patch-extra-sdk.sh patch-previewer.py
-    patch-emulator-list.py emulator-wrapper-patch.sh python3-wrapper append.vmoptions)
-  for _s in "${_scripts[@]}"; do
-    if [[ ! -f "$startdir/scripts/$_s" ]]; then
-      error "missing shared script: scripts/$_s (edit/commit scripts/ and rebuild)"
-      exit 1
-    fi
-  done
+prepare() {
+  _prepare_check_inputs
+  _prepare_extract_mac
+  _prepare_locate_sources
+  _prepare_cangjie
+}
 
+# ── package(): stage, transform and patch the tree ──
+
+_pkg_base() {
+  local _mac="$1" _cli="$2" _pkg="$3"
   msg2 "Creating directory skeleton..."
   mkdir -p "$_pkg"/{bin,jbr,lib,plugins,modules,tools,license,sdk}
 
@@ -336,7 +354,9 @@ package() {
   cp -a "$_cli/hstack/" "$_pkg/tools/hstack"
   cp -a "$_cli/codelinter/" "$_pkg/tools/codelinter"
   cp -a "$_cli/emulator/" "$_pkg/tools/emulator"
+
   msg2 "Making the staged tree writable..."
+
   # The DMG and the CLI zip ship read-only modes (the x64 Emulator is 0540),
   # and everything below rewrites files in place: patchelf on the emulator
   # binaries, patch-previewer.py on hvigor, patch-emulator-list.py inside the
@@ -345,6 +365,7 @@ package() {
   # this pass every one of those writes dies with EACCES. The "Fixing
   # permissions" pass near the end sets the final 644/755 anyway.
   find "$_pkg" -type f ! -perm -u=w -exec chmod u+w {} +
+
   # arktsdoc (new in 26.0.0.821): ArkTS doc generator, Linux node wrapper.
   # arktsdoc-deveco resolves ARKTSDOC_HOME/../.. = /opt/devecostudio, so its
   # tools/node + sdk paths are already correct; arktsdoc (main wrapper)
@@ -352,10 +373,12 @@ package() {
   # tool/node + sdk relative to that, so rewrite them like codelinter's.
   cp -a "$_cli/arktsdoc/" "$_pkg/tools/arktsdoc"
   sed -i 's|\$ROOT_DIR/tool/node|\$ROOT_DIR/node|; s|\$ROOT_DIR/sdk|\$ROOT_DIR/../sdk|' "$_pkg/tools/arktsdoc/bin/arktsdoc"
+
   # Huawei's code only distinguishes Mac vs non-Mac; the non-Mac branch
   # hardcodes the "Emulator.exe" name. Symlink it to the real binary so
   # Device Manager and debugging work on Linux.
   ln -sf Emulator "$_pkg/tools/emulator/Emulator.exe"
+
   # The x86_64 emulator and its libavformat.so ask for the Debian bzip2
   # soname libbz2.so.1.0; Fedora/RHEL/openEuler ship libbz2.so.1 only, so
   # the emulator dies there and the IDE's device list stays empty.
@@ -373,8 +396,10 @@ package() {
       || { error "patchelf did not retarget libbz2 in $_e"; exit 1; }
   done
   cp -a "$_cli/tool/node/" "$_pkg/tools/node/"
+
   # node symlinks (IDE expects node/npm/npx/corepack alongside bin/)
   (cd "$_pkg/tools/node" && ln -sf bin/* .)
+
   # The IDE's node version check (getNpmVersionFast) looks for npm's
   # package.json at <parentDir>/lib/node_modules/npm/package.json where
   # parentDir = <nodeDir>/.. — i.e. tools/lib/node_modules — but the CLI
@@ -384,6 +409,7 @@ package() {
   ln -sfn lib/node_modules "$_pkg/tools/node/node_modules"
   mkdir -p "$_pkg/tools/lib"
   ln -sfn ../node/lib/node_modules "$_pkg/tools/lib/node_modules"
+
   # UxTestService from Mac DMG (Python, cross-platform)
   mkdir -p "$_pkg/tools/UxTestService"
   cp -a "$_mac/tools/UxTestService/"* "$_pkg/tools/UxTestService/"
@@ -399,8 +425,12 @@ package() {
 
   # idea.properties (cross-platform, use as-is)
   cp -a "$_mac/bin/idea.properties" "$_pkg/bin/"
+}
 
+_pkg_scripts() {
+  local _pkg="$1"
   msg2 "Writing install-extra-sdk.sh (SDK switcher, not on PATH)..."
+
   # Installs an additional HarmonyOS SDK (e.g. 6.1.1 Release) from a Huawei
   # commandline-tools zip into sdk/<path>, alongside the bundled 26.0.0
   # SDK. hvigor picks the SDK by the project's compileSdkVersion, so projects
@@ -414,6 +444,7 @@ package() {
   chmod +x "$_pkg/bin/patch-extra-sdk.sh"
 
   msg2 "Patching the local unit-test driver (fail fast instead of hanging)..."
+
   # Huawei's driver resolves the test task only on a stdout completion
   # marker: the child's exit code and stderr are ignored and there is no
   # timeout. On Linux the SDK Previewer can never complete a run (its -d
@@ -424,6 +455,7 @@ package() {
     "$_pkg/tools/hvigor/hvigor-ohos-plugin/node_modules/@ohos/coverage/lib/src/commandLine/localTest/previewer.js"
 
   msg2 "Making the IDE report osType windows (cloud emulator images)..."
+
   # Huawei's remote SDK manager returns no emulator images for osType
   # "linux"; their own Linux CLI emulator hardcodes "windows" for exactly
   # that reason. Only the sdk-core copy of OsTypeUtil is patched - the
@@ -431,7 +463,10 @@ package() {
   # and must keep reporting the truth. Skipped unless the emulator binary
   # is x86_64, since the listed images could never boot elsewhere.
   python3 "$startdir/scripts/patch-emulator-list.py" "$_pkg"
+}
 
+_pkg_ide_components() {
+  local _mac="$1" _idea="$2" _pkg="$3"
   msg2 "Transforming vmoptions (macOS → Linux)..."
   sed \
     -e 's/-Dsun.java2d.metal=true/-Dsun.java2d.opengl=true/' \
@@ -462,7 +497,10 @@ package() {
   cp -a "$_idea/lib/pty4j/linux/"* "$_pkg/lib/pty4j/linux/"
   cp -a "$_idea/lib/jna/$_jna_dir/libjnidispatch.so" "$_pkg/lib/jna/$_jna_dir/"
   cp -a "$_idea/lib/skiko-awt-runtime-all/"* "$_pkg/lib/skiko-awt-runtime-all/"
+}
 
+_pkg_sdk_and_cli() {
+  local _cli="$1" _pkg="$2"
   msg2 "Replacing platform-specific components from CLI tools (SDK, wrappers)..."
 
   # SDK
@@ -493,15 +531,18 @@ package() {
   # (sed-fix their relative ../tool/node and ../sdk references first)
   mkdir -p "$_pkg/tools/bin"
   cp -a "$_cli/bin/"* "$_pkg/tools/bin/"
+
   # Resolve $0 through readlink so the wrappers also work when invoked via
   # the /usr/bin symlinks (dirname "$0" would resolve to /usr/bin)
   sed -i 's|cd "$(dirname "$0")"|cd "$(dirname "$(readlink -f "$0")")"|' "$_pkg/tools/bin/"*
   sed -i 's|\$all_tool_dir/tool/node|\$all_tool_dir/node|g; s|\$all_tool_dir/sdk|\$all_tool_dir/../sdk|g' "$_pkg/tools/bin/"*
   chmod +x "$_pkg/tools/bin/"*
+
   # codelinter's launcher hardcodes <tools>/tool/node and <tools>/sdk;
   # rewrite them to our actual layout instead of adding symlinks that
   # could confuse the IDE's node discovery.
   sed -i 's|\$ROOT_PATH/tool/node|\$ROOT_PATH/node|; s|\$ROOT_PATH/sdk|\$ROOT_PATH/../sdk|' "$_pkg/tools/codelinter/bin/codelinter"
+
   # Emulator wrapper additions: bridge the macOS-style image path symlink,
   # and auto-accept the software agreements on first use so the IDE never
   # hangs silently waiting for a 'y' (the IDE launches the emulator binary
@@ -509,12 +550,15 @@ package() {
   # accepted). When .emu_config is missing we run `-license accept` only
   # (the requested command is not forwarded) and print how to opt out.
   sed -i '/"$all_tool_dir\/emulator\/Emulator" "\$@"/r '"$startdir/scripts/emulator-wrapper-patch.sh" "$_pkg/tools/bin/Emulator"
+
   if [[ "$_expose_cli_tools" == "true" ]]; then
     mkdir -p "$pkgdir/usr/bin"
+
     # Huawei-specific names: expose as-is
     for _w in hvigorw ohpm hstack; do
       ln -sf /opt/devecostudio/tools/bin/$_w "$pkgdir/usr/bin/$_w"
     done
+
     # Generic names: prefix with "h" by default to avoid collisions
     if [[ "$_hprefix_generic_tools" == "true" ]]; then
       ln -sf /opt/devecostudio/tools/bin/codelinter "$pkgdir/usr/bin/hcodelinter"
@@ -530,6 +574,10 @@ package() {
   # hdc (device debug tool) lives in the SDK toolchains; expose it as-is
   mkdir -p "$pkgdir/usr/bin"
   ln -sf /opt/devecostudio/sdk/default/openharmony/toolchains/hdc "$pkgdir/usr/bin/hdc"
+}
+
+_pkg_launcher() {
+  local _mac="$1" _pkg="$2"
 
   # ── Sign path fix (some Huawei plugins expect the macOS-style JDK path) ──
   # AutoGenerateKeyCSRUtil.getToolPath() uses `isMac || isLinux` and builds
@@ -580,8 +628,12 @@ package() {
        ]
      )' \
     "$_mac/Resources/product-info.json" > "$_pkg/product-info.json"
+}
 
+_pkg_strip_and_perms() {
+  local _pkg="$1"
   msg2 "Stripping Linux binaries..."
+
   # Strip JBR, launcher, native .so; the SDK is left alone (its host
   # toolchains ship with debug info, and it carries other-arch binaries)
   find "$_pkg/jbr" -type f -executable -exec strip --strip-all {} \; 2>/dev/null || true
@@ -590,11 +642,13 @@ package() {
   strip --strip-all "$_pkg/bin/fsnotifier" 2>/dev/null || true
 
   msg2 "Fixing permissions (Mac DMG files have 700)..."
+
   # Mac DMG preserves 700 permissions via cp -a; fix for world-readability
   # (-exec ... {} + batches files per chmod call; the per-file {} \; form
   # forks a process per file and is the slowest part of the build)
   find "$_pkg" -type d -exec chmod 755 {} +
   find "$_pkg" -type f -exec chmod 644 {} +
+
   # Restore executability for all ELF binaries and shebang scripts.
   # Use Python (not `file`) to avoid crashes on the huge file tree.
   python3 - "$_pkg" << 'PYEOF'
@@ -615,8 +669,12 @@ for dirpath, dirnames, filenames in os.walk(root):
         except OSError:
             pass
 PYEOF
+}
 
+_pkg_cpp_lsp() {
+  local _pkg="$1"
   msg2 "Installing the C/C++ language server (clangd) shim..."
+
   # The cpp-lsp plugin does not search PATH: it hardcodes
   #   tools/llvm/server/lsp/linux/clangd
   # (DevEcoStudioLspConfiguration#getCertainPath). Huawei's tools/llvm is
@@ -630,6 +688,7 @@ PYEOF
     || { error "SDK clangd missing; the C/C++ language server wrapper would be dead"; exit 1; }
 
   msg2 "Dropping the cpp-lsp setExecutable gate..."
+
   # The plugin chmods that file before checking it exists, and java.io.File's
   # chmod fails for every non-owner even when the file is already executable —
   # so it reports "clangd setExecutable failed" and disables C/C++ support. The
@@ -637,7 +696,10 @@ PYEOF
   # scripts/patch-cpp-lsp.py.
   python3 "$startdir/scripts/patch-cpp-lsp.py" "$_pkg" \
     || { error "patch-cpp-lsp.py failed (the cpp-lsp jar shape changed?)"; exit 1; }
+}
 
+_pkg_cleanup() {
+  local _pkg="$1"
   msg2 "Cleaning platform cruft..."
   find "$_pkg" -name '*.exe' -not -name 'Emulator.exe' -delete
   find "$_pkg" -name '*.dll' -delete
@@ -645,6 +707,7 @@ PYEOF
   find "$_pkg" -name '*.jnilib' -delete
   find "$_pkg" -name '*.bat' -delete
   find "$_pkg" -name '*.ps1' -delete
+
   # The Cangjie plugin assumes Windows unless it is macOS:
   # CangjieLspConfiguration picks "LSPServer.exe" and only isMac() strips the
   # suffix (the formatter, linter and test runner do the same for
@@ -660,6 +723,7 @@ PYEOF
       done
     done
   fi
+
   # The Mac DMG ships a Mach-O python under plugins/app-analyzer/lib/python
   # (appanalyzer uses it for venv/pip). It cannot run on Linux. Replace it
   # with a real Linux Python 3.12.10 (python-build-standalone): Huawei's
@@ -671,6 +735,7 @@ PYEOF
   cp -a "$srcdir/python/bin" "$_pybase/bin"
   cp -a "$srcdir/python/lib" "$_pybase/lib"
   cp -a "$srcdir/python/include" "$_pybase/include"
+
   # Wrap the bundled python3 (the venv symlinks inherit it): Huawei's pip
   # flow runs `pip wheel <lib> --no-deps` then `pip install <lib>
   # --no-index`, so torch's Linux-only nvidia deps are never fetched. Strip
@@ -681,15 +746,18 @@ PYEOF
   rm -f "$_pybase/bin/python3"
   cat "$startdir/scripts/python3-wrapper" > "$_pybase/bin/python3"
   chmod +x "$_pybase/bin/python3"
+
   # codelinter (and the IDE's appanalyzer) writes logs and temp files
   # under tools/codelinter/linter/result/ — make it world-writable so
   # running without sudo works. The x64 CLI zip ships the (empty) directory,
   # the arm64 one does not, so create it instead of assuming it.
   mkdir -p "$_pkg/tools/codelinter/linter/result"
   chmod 777 "$_pkg/tools/codelinter/linter/result"
+
   # macOS code-signature xattr sidecar files ("<file>:com.apple.cs.*") ship
   # in plugins' node_modules etc.; they are useless on Linux
   find "$_pkg" -name '*:com.apple.cs.*' -delete 2>/dev/null || true
+
   # Remove Windows/macOS wrapper scripts, but keep real .sh files inside the
   # SDK (lldb launchers, cmake modules, build helpers)
   find "$_pkg/bin" "$_pkg/tools/bin" -name '*.sh' \
@@ -697,14 +765,44 @@ PYEOF
     -not -path '*/bin/install-extra-sdk.sh' \
     -not -path '*/bin/patch-extra-sdk.sh' -delete 2>/dev/null || true
   find "$_pkg/plugins" -name '*.sh' -delete 2>/dev/null || true
+
   # Guard: the cleanup above matches by name and has silently eaten our own
   # bin/*.sh scripts twice — fail the build instead of shipping them missing.
   for _s in devecostudio.sh install-extra-sdk.sh patch-extra-sdk.sh; do
     [[ -f "$_pkg/bin/$_s" ]] || { error "$_pkg/bin/$_s was deleted by the cleanup pass"; exit 1; }
   done
+}
+
+_pkg_desktop() {
+  local _pkg="$1"
 
   # ── Desktop entry & symlink ──
   install -Dm644 "$srcdir/devecostudio.desktop" "$pkgdir/usr/share/applications/devecostudio.desktop"
   mkdir -p "$pkgdir/usr/bin"
   ln -sf /opt/devecostudio/bin/devecostudio.sh "$pkgdir/usr/bin/devecostudio"
+}
+
+package() {
+  local _mac="$srcdir/mac_dmg/DevEco-Studio/DevEco-Studio.app/Contents"
+  local _idea=$(find "$srcdir" -mindepth 1 -maxdepth 1 -type d -name 'idea-IU-*' | head -1)
+  local _cli="$srcdir/command-line-tools"
+  local _pkg="$pkgdir/opt/devecostudio"
+  local _scripts=(devecostudio.sh install-extra-sdk.sh patch-extra-sdk.sh patch-previewer.py
+    patch-emulator-list.py emulator-wrapper-patch.sh python3-wrapper append.vmoptions)
+  for _s in "${_scripts[@]}"; do
+    if [[ ! -f "$startdir/scripts/$_s" ]]; then
+      error "missing shared script: scripts/$_s (edit/commit scripts/ and rebuild)"
+      exit 1
+    fi
+  done
+
+  _pkg_base "$_mac" "$_cli" "$_pkg"
+  _pkg_scripts "$_pkg"
+  _pkg_ide_components "$_mac" "$_idea" "$_pkg"
+  _pkg_sdk_and_cli "$_cli" "$_pkg"
+  _pkg_launcher "$_mac" "$_pkg"
+  _pkg_strip_and_perms "$_pkg"
+  _pkg_cpp_lsp "$_pkg"
+  _pkg_cleanup "$_pkg"
+  _pkg_desktop "$_pkg"
 }

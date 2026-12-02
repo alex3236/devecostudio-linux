@@ -891,6 +891,15 @@ the single source of truth. **Rule: the PKGBUILD must only use the
 variables** — introducing another makepkg-only macro breaks standalone
 builds.
 
+`prepare()` and `package()` are outlines: each step lives in a prefixed
+top-level helper (`_prepare_extract_mac`, `_pkg_sdk_and_cli`, …) that takes the
+paths it needs as arguments, so the two makepkg entry points read as a list of
+what happens in order. The helpers must be top-level (makepkg sources the whole
+PKGBUILD, and `build.sh` sources the same file) and must not collide with
+libmakepkg's own function names, hence the `_prepare_*`/`_pkg_*` prefixes.
+makepkg runs `prepare()` and `package()` in separate subshells, so nothing set
+in one is visible in the other — every helper derives its own paths.
+
 Two modes:
 
 - **Full build** (default): extracts the sources, downloads IDEA + CPython
