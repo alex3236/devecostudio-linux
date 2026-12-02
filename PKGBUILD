@@ -85,6 +85,8 @@ _hprefix_generic_tools=true
 # start of prepare() so a missing file fails before any extraction.
 _shared_scripts=(
   'devecostudio.sh'
+  'clangd-lsp-wrapper'
+  'patch-cpp-lsp.py'
   'install-extra-sdk.sh'
   'patch-extra-sdk.sh'
   'patch-previewer.py'
@@ -469,6 +471,28 @@ for dirpath, dirnames, filenames in os.walk(root):
         except OSError:
             pass
 PYEOF
+
+  msg2 "Installing the C/C++ language server (clangd) shim..."
+  # The cpp-lsp plugin does not search PATH: it hardcodes
+  #   tools/llvm/server/lsp/linux/clangd
+  # (DevEcoStudioLspConfiguration#getCertainPath). Huawei's tools/llvm is
+  # Mac/Windows-only and excluded above, so install a wrapper around the SDK
+  # clangd; it drops the two Huawei-private options (--sdk-cache-path/
+  # --sdk-default-path) that stock clangd rejects.
+  mkdir -p "$_pkg/tools/llvm/server/lsp/linux"
+  cat "$startdir/scripts/clangd-lsp-wrapper" > "$_pkg/tools/llvm/server/lsp/linux/clangd"
+  chmod +x "$_pkg/tools/llvm/server/lsp/linux/clangd"
+  [[ -x "$_pkg/sdk/default/openharmony/native/llvm/bin/clangd" ]] \
+    || { error "SDK clangd missing; the C/C++ language server wrapper would be dead"; exit 1; }
+
+  msg2 "Dropping the cpp-lsp setExecutable gate..."
+  # The plugin chmods that file before checking it exists, and java.io.File's
+  # chmod fails for every non-owner even when the file is already executable —
+  # so it reports "clangd setExecutable failed" and disables C/C++ support. The
+  # chmod is pointless; the patch turns its failure branch into dead code. See
+  # scripts/patch-cpp-lsp.py.
+  python3 "$startdir/scripts/patch-cpp-lsp.py" "$_pkg" \
+    || { error "patch-cpp-lsp.py failed (the cpp-lsp jar shape changed?)"; exit 1; }
 
   msg2 "Cleaning platform cruft..."
   find "$_pkg" -name '*.exe' -not -name 'Emulator.exe' -delete

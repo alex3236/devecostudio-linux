@@ -257,6 +257,18 @@ IDE 运行需要捆绑的华为命令行工具，它们也可以独立在终端�
 
 本项目可以为 DevEco CLI 提供环境支持。设置 `DEVECO_CLI_STUDIO_PATH=/opt/devecostudio` 即可。
 
+### C/C++ 代码智能提示
+
+C++ 插件从固定路径加载语言服务器：`/opt/devecostudio/tools/llvm/server/lsp/linux/clangd`。
+包会在该位置放一个包装脚本转发到 SDK 自带的 clangd，同时剥掉 Huawei 私有的两个参数
+（原生 clangd 不认识它们）。插件随后会对这个文件执行 `chmod`，因此它必须属于运行 IDE 的用户——
+安装钩子会把它交给安装用户，否则 IDE 会报 `clangd setExecutable failed` 并关闭 C/C++ 支持。
+
+tarball 没有安装钩子；多用户机器上也只有钩子选中的那个用户能用。遇到这种情况，
+以运行 IDE 的用户执行一次：
+
+    sudo chown "$USER": /opt/devecostudio/tools/llvm/server/lsp/linux/clangd
+
 ## 这是如何实现的？
 
 PKGBUILD 解压 Mac DMG，取出平台无关的部分，然后用 IntelliJ IDEA 的 Linux 对应组件替换 macOS 专属部分（启动器、JBR、原生库）。vmoptions 和 product-info.json 会在构建时动态转换，让 IDE 知道自己运行在 Linux 上。

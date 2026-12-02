@@ -287,6 +287,21 @@ rendering engine to Linux.
 This also means `hvigorw test` (local unit tests run through the previewer)
 cannot pass. It should fails within seconds.
 
+### C/C++ code intelligence
+
+The C++ plugin looks for its language server at a hardcoded path,
+`/opt/devecostudio/tools/llvm/server/lsp/linux/clangd`. The package installs a
+shim there around the SDK's clangd, which also strips the two Huawei-private
+options that stock clangd rejects. The plugin then `chmod`s that file, so it
+must belong to the user running the IDE — the install hook hands it to the
+installing user, and the IDE reports `clangd setExecutable failed` otherwise.
+
+The tarball has no install hook, and on a multi-user machine only the user the
+hook picked gets C/C++ support. In those cases run this once as the user who
+runs the IDE:
+
+    sudo chown "$USER": /opt/devecostudio/tools/llvm/server/lsp/linux/clangd
+
 ## How does this work?
 
 The PKGBUILD extracts the Mac DMG and takes the platform-independent parts,

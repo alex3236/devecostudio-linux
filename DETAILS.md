@@ -389,6 +389,33 @@ user-level `devecostudio64.vmoptions` in the config dir works the same
 way). `DEVECO_UI_SCALE` overrides the value (any number, as-is); `off`
 skips the injection and leaves scaling to the JVM.
 
+### C/C++ language server (`tools/llvm/server/lsp/linux/clangd`)
+
+`DevEcoStudioLspConfiguration#getCertainPath` picks the server by platform and
+does not consult `PATH`: on Linux it is `<IDE home>/tools/llvm/server/lsp/linux/clangd`.
+Huawei's `tools/llvm` is Mac/Windows-only and excluded from the DMG copy, so
+without a file at that path the C++ plugin has no language server at all.
+
+`scripts/clangd-lsp-wrapper` is installed there. It forwards to the SDK's
+clangd (`sdk/default/openharmony/native/llvm/bin/clangd`) minus the two
+Huawei-private options — `--sdk-cache-path=` and `--sdk-default-path=` — which
+upstream clangd rejects outright. `--compile-commands-dir=`,
+`--completion-style=`, `--log=` and `--use-dirty-headers` are standard clangd
+options and are passed through untouched; header resolution works from the
+`compile_commands.json` the IDE writes during sync.
+
+Before launching, the plugin calls `File#setExecutable(true)` on that path.
+Java implements it as a `chmod`, which fails on a root-owned file even when it
+is already executable, and the plugin then disables C/C++ support with
+`clangd setExecutable failed`. The package therefore ships
+`bin/clangd-chown.sh`, called from both install hooks (pacman's
+`devecostudio.install`, nfpm's `scripts/postinstall.sh`); it gives the file to
+`SUDO_USER`, else to the first logged-in user, and does nothing when no user
+exists (image builds). It is a no-op when the file is absent, so the same
+script is safe as a removal hook.
+
+The tarball has no hooks: there the user has to run the chown once (README).
+
 ### Permissions and executability
 
 Mac DMG files ship 700; `cp -a` preserves that, so the package does a
