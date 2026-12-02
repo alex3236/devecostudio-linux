@@ -363,6 +363,21 @@ XWayland/GLX and works. Opt out with `DEVECO_DISABLE_X11_WORKAROUND=1`
 (CEF pages then break). The IDE may also have persisted
 `ide.browser.jcef.gpu.disable=true` in its registry from a crash episode.
 
+### Software rendering (LLVMpipe) and `DEVECO_RENDER_MODE`
+
+With the vendor DRM driver absent, Mesa falls back to llvmpipe and the GL
+path renders one frame, then clears the window to black on every repaint
+(hovering a button is enough). Skiko (Compose) and Java2D both take GL by
+default, so `bin/devecostudio.sh` detects CPU rasterization — `glxinfo -B`
+reporting `Accelerated: no`, or, without `glxinfo`, no `/dev/dri/renderD*`
+node — and then passes `-Dskiko.renderApi=SOFTWARE -Dsun.java2d.opengl=false`.
+
+`DEVECO_RENDER_MODE` overrides the detection: `software` always forces the two
+flags, `gl` never adds them, `auto` (the default) detects; anything else warns
+on stderr and is ignored. JCEF is unaffected (it has its own switch, see
+`DEVECO_DISABLE_JCEF_HEADLESS`), and `-Dide.browser.jcef.log.path=/tmp` keeps
+the CEF log out of the read-only install tree.
+
 ### X11 / XWayland HiDPI
 
 XWayland reports monitor scale 1.0 to JBR (per-monitor RANDR info is

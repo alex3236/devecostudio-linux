@@ -364,6 +364,22 @@ default (equivalent to `ide.browser.jcef.headless.enabled` and
 blank CEF pages in some environments. Set `DEVECO_DISABLE_JCEF_HEADLESS=1`
 before launching to opt out.
 
+### Software rendering (LLVMpipe)
+
+When the vendor DRM driver fails to load — common on ARM boards, where Mesa
+prints `failed to load driver: sunxi-drm` and `glxinfo -B` reports
+`Accelerated: no` — Mesa falls back to CPU rasterization. On that path the GL
+renderer paints the first frame and then clears the window to black on every
+repaint; hovering a button is enough to lose the window.
+
+When `glxinfo -B` reports `Accelerated: no` (or, without `glxinfo`, when no
+`/dev/dri/renderD*` node exists) the launcher passes
+`-Dskiko.renderApi=SOFTWARE -Dsun.java2d.opengl=false`, keeping Compose and
+Java2D off the broken path. Force either behaviour with:
+
+    DEVECO_RENDER_MODE=software devecostudio   # always software
+    DEVECO_RENDER_MODE=gl devecostudio         # keep GL even when detected as software
+
 ### HiDPI
 
 XWayland does not report per-monitor scale to the JVM (it reports 1.0), so
