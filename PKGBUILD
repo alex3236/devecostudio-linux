@@ -96,12 +96,18 @@ _with_cangjie=${WITH_CANGJIE:-false}
 _pkgbuild_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 _cangjie_plugin_zip=""
 _cangjie_sdk_zip=""
+# Plain [[ -f ]] loops, not `ls glob1 glob2 | head -1`: ls exits 2 when any
+# operand is missing (e.g. only the mac plugin zip is supplied), and build.sh
+# sources this file under `set -euo pipefail`, so that would abort before any
+# output. makepkg has no -e and hid it.
 if [[ "$_with_cangjie" == "true" && -n "$_cjarch" ]]; then
-  _cangjie_plugin_zip=$(ls "$_pkgbuild_dir"/devecostudio-cangjie-plugin-mac-*.zip \
-                           "$_pkgbuild_dir"/devecostudio-cangjie-plugin-windows-*.zip \
-                           2>/dev/null | head -1)
-  _cangjie_sdk_zip=$(ls "$_pkgbuild_dir"/cangjie-sdk-linux-"$_cjarch"-*.zip \
-                        2>/dev/null | head -1)
+  for _p in "$_pkgbuild_dir"/devecostudio-cangjie-plugin-mac-*.zip \
+            "$_pkgbuild_dir"/devecostudio-cangjie-plugin-windows-*.zip; do
+    if [[ -f "$_p" ]]; then _cangjie_plugin_zip="$_p"; break; fi
+  done
+  for _p in "$_pkgbuild_dir"/cangjie-sdk-linux-"$_cjarch"-*.zip; do
+    if [[ -f "$_p" ]]; then _cangjie_sdk_zip="$_p"; break; fi
+  done
 fi
 # Shared scripts (single source of truth under scripts/); checked at the
 # start of prepare() so a missing file fails before any extraction.

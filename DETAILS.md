@@ -979,6 +979,16 @@ script downloads comes from a PKGBUILD variable (`_idea_url`, `_idea_file`,
 `_py_url`, `_py_file`, `_sha_idea`, `_sha_python`) instead of being
 restated or parsed out of the file by line number.
 
+Second trap, found the hard way in CI: build.sh sources the PKGBUILD under
+`set -euo pipefail`, while makepkg has neither, so **any command that runs at
+source time must not fail**. `_cangjie_plugin_zip=$(ls mac-glob windows-glob
+| head -1)` looked fine — makepkg turned the `ls`-exits-2 into an empty
+variable — but for build.sh (which runs after makepkg in the same CI step)
+the failed command substitution aborted the script with `exit 2` and **no
+output at all**. Use `for ... if [[ -f ]]` loops for optional inputs, and
+remember `[[ -f x ]] && {...}` is not safe there either (the false test is a
+status-1 command); write it as an `if`.
+
 `--arch=x86_64|aarch64` sets `CARCH` before the PKGBUILD is sourced
 (default: `uname -m`), and a target that differs from the host is refused
 before anything is extracted.
