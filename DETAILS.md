@@ -758,6 +758,22 @@ Verification traps worth re-checking on a new release:
   `runtime/lib/linux_ohos_aarch64_cjnative` (the OHOS *target* runtime, not
   the host one) — harmless once `LD_LIBRARY_PATH` names the host triple
   first, but do not "fix" it by symlinking target dirs.
+- **Windows-first binary names.** `CangjieLspConfiguration` defaults to
+  `LSPServer.exe` and only `isMac()` strips the suffix (the formatter, linter
+  and test runner do the same for `cjfmt.exe`/`cjlint.exe`/`hle.exe`/...), so
+  on Linux the IDE asks for a file that does not exist: "Cannot run program
+  .../LSPServer.exe". `package()` installs `<tool>.exe -> <tool>` symlinks in
+  `build-tools/{bin,tools/bin,third_party/llvm/bin}` — the same trick as the
+  emulator's `Emulator.exe`.
+- **`finish` marker, or the plugin reinstalls itself every sync.**
+  `CangjieSdkSync` skips its bundled-SDK install only when `<plugin dir>/finish`
+  exists *and* the SDK is already installed; otherwise it renames the SDK
+  directory aside and unzips the "bundled" zip over it. On Linux
+  `getSdkZipFileName()` returns `""`, so that "zip" is the plugin directory
+  itself, and the rename of our root-owned `/opt/.../cangjie` fails with
+  "The Folder ... is opened by another program." `package()` ships
+  `plugins/Cangjie/finish` (empty) to record the vendor's "already installed"
+  state.
 - **Debugger stays unavailable on Linux**: no `dap_server` Linux binary
   exists in any of the three archives, and `OhFilePathUtils` only maps
   `dap_server.exe` / `dap_server-macos_{x64,aarch64}` (the mac binary is a

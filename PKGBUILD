@@ -473,6 +473,28 @@ package() {
     msg2 "Installing the optional Cangjie SDK + plugin..."
     cp -a "$srcdir/cangjie/sdk/cangjie" "$_pkg/sdk/default/"
     cp -a "$srcdir/cangjie/plugin-Cangjie" "$_pkg/plugins/Cangjie"
+
+    # The plugin assumes Windows unless it is macOS: CangjieLspConfiguration
+    # picks "LSPServer.exe" and only isMac() strips the suffix (the formatter,
+    # linter and test runner do the same for cjfmt/cjlint/hle/llvm-profdata).
+    # Provide the Windows names as symlinks to the real binaries — the same
+    # trick as the emulator's Emulator.exe (DETAILS.md).
+    for _cjbin in bin tools/bin third_party/llvm/bin; do
+      for _cjf in "$_pkg/sdk/default/cangjie/build-tools/$_cjbin/"*; do
+        if [[ -f "$_cjf" && "$_cjf" != *.exe ]]; then
+          ln -sf "$(basename "$_cjf")" "$_cjf.exe"
+        fi
+      done
+    done
+
+    # CangjieSdkSync skips its own bundled-SDK install only when
+    # <plugin dir>/finish exists AND the SDK is already installed. Without the
+    # marker every project sync tries to rename our (root-owned) SDK directory
+    # out of the way and fails with "The Folder ... is opened by another
+    # program." A bundled SDK plus this marker is the vendor's "installed"
+    # state (getSdkZipFileName() returns "" on Linux, so the sync would
+    # otherwise try to unzip the plugin folder itself).
+    : > "$_pkg/plugins/Cangjie/finish"
   fi
 
   # CLI terminal wrappers (bin/hvigorw, bin/ohpm, bin/hstack, bin/codelinter, bin/Emulator)
