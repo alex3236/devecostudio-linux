@@ -29,6 +29,18 @@ on:
         description: 'SHA256 of the commandline-tools zip. Leave empty to skip verification (PKGBUILD default: SKIP).'
         required: false
         default: ''
+      cangjie_plugin_zip_url:
+        description: 'Optional: URL to devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip (needed when make_cangjie is on).'
+        required: false
+        default: ''
+      cangjie_sdk_zip_url:
+        description: 'Optional: URL to cangjie-sdk-linux-x64-<ver>.zip (needed when make_cangjie is on; Cangjie is x86_64 only).'
+        required: false
+        default: ''
+      make_cangjie:
+        description: 'Bundle the Cangjie plugin + SDK (needs both cangjie_*_zip_url inputs)'
+        type: boolean
+        default: false
       make_arch:
         description: 'Build the Arch package (.pkg.tar.zst)'
         type: boolean
@@ -97,6 +109,8 @@ jobs:
             echo "CLI_ZIP_SHA256=${{ inputs.cli_zip_sha256 }}" >> "$GITHUB_ENV"
             echo "cli zip sha256 pinned"
           fi
+          # Cangjie bundle switch; the PKGBUILD only assembles when true.
+          echo "WITH_CANGJIE=${{ inputs.make_cangjie }}" >> "$GITHUB_ENV"
 
       - name: Download source archives
         working-directory: devecostudio
@@ -120,6 +134,38 @@ jobs:
 
           wait
 
+          # Optional Cangjie bundle, gated by the make_cangjie input. The
+          # PKGBUILD discovers these by name at the repo root, so the original
+          # filenames must be kept; WITH_CANGJIE=false (the default) ignores
+          # them and the build is unchanged.
+          if [[ "${{ inputs.make_cangjie }}" == 'true' ]]; then
+            if [[ "${{ inputs.target_arch }}" != 'x86_64' ]]; then
+              echo "Cangjie: only x86_64 has a Linux Cangjie SDK; make_cangjie is not supported for ${{ inputs.target_arch }}" >&2
+              exit 1
+            fi
+            if [[ -z "${{ inputs.cangjie_plugin_zip_url }}" || -z "${{ inputs.cangjie_sdk_zip_url }}" ]]; then
+              echo "Cangjie: make_cangjie is on but cangjie_plugin_zip_url / cangjie_sdk_zip_url is empty" >&2
+              exit 1
+            fi
+            cj_arch=x64
+            plugin_url="${{ inputs.cangjie_plugin_zip_url }}"
+            sdk_url="${{ inputs.cangjie_sdk_zip_url }}"
+            plugin_file=$(basename "${plugin_url%%\?*}")
+            sdk_file=$(basename "${sdk_url%%\?*}")
+            if [[ "$plugin_file" != devecostudio-cangjie-plugin-*.zip ]]; then
+              echo "Cangjie: unexpected plugin filename '$plugin_file' (want devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip)" >&2
+              exit 1
+            fi
+            if [[ "$sdk_file" != cangjie-sdk-linux-"${cj_arch}"-*.zip ]]; then
+              echo "Cangjie: unexpected SDK filename '$sdk_file' (want cangjie-sdk-linux-${cj_arch}-<ver>.zip for target_arch=${{ inputs.target_arch }})" >&2
+              exit 1
+            fi
+            curl -fL -o "$plugin_file" "$plugin_url" &
+            curl -fL -o "$sdk_file" "$sdk_url" &
+            wait
+            echo "Cangjie bundle: $plugin_file + $sdk_file"
+          fi
+
       - name: Build and package inside archlinux container (x86_64)
         if: inputs.target_arch == 'x86_64'
         env:
@@ -131,7 +177,7 @@ jobs:
           # Everything in this step runs as root inside the container; the
           # container inherits the host's memory + swap (added above).
           docker run --rm -e MAKE_ARCH -e MAKE_DEB -e MAKE_RPM -e MAKE_TARBALL \
-            -e MAC_ZIP_SHA256 -e CLI_ZIP_SHA256 \
+            -e MAC_ZIP_SHA256 -e CLI_ZIP_SHA256 -e WITH_CANGJIE \
             -v "$GITHUB_WORKSPACE":/work -w /work \
             archlinux:base-devel bash -c '
             set -eo pipefail
@@ -186,7 +232,9 @@ jobs:
           # Same tool set the Arch container provides: jq, a system python3
           # (the PKGBUILD's exec-bit scan and the patchers), 7z for the DMG,
           # bsdtar/unzip for the SDK zips (7z drops its symlink chains),
-          # strip, and envsubst for nfpm.yaml.
+          # strip, envsubst for nfpm.yaml, and unzip for the optional Cangjie
+          # assembly in the PKGBUILD's prepare() (x86_64 only; this job keeps
+          # it as a defensive default for the tool set).
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             jq python3 p7zip-full libarchive-tools unzip binutils gettext-base patchelf

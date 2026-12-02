@@ -673,6 +673,93 @@ resolves `SHELLDIR/../..` = `/opt/devecostudio/tools` and references
 codelinter's (`$ROOT_DIR/tool/node` → `$ROOT_DIR/node`, `$ROOT_DIR/sdk` →
 `$ROOT_DIR/../sdk`). Both are exposed via `tools/bin/arktsdoc`.
 
+### Cangjie plugin (仓颉): Linux build
+
+Huawei publishes the DevEco Cangjie plugin only for Windows and macOS
+(`devecostudio-cangjie-plugin-{windows,mac}-<ver>.zip`, gated behind an early
+access signup), but it is almost entirely host-independent: the two zips hold
+the same 1173 files and **not one byte differs**. The per-platform payload is
+just the nested SDK zip plus three `bin/dap_server*` binaries. A Linux build
+is therefore assembly, not porting, and `prepare()` does it inline when
+`WITH_CANGJIE=true` (no separate script; see the packaging section below).
+
+What `prepare()` does:
+
+1. Takes the plugin zip as-is (all jars/templates/docs reused untouched; the
+   plugin's `plugin.xml` wants build 261 — the IDE is `DS-261.*` — and its
+   dependencies `com.huawei.ohos` / `com.huawei.deveco.insight` ship in this
+   package).
+2. Substitutes the nested `harmonyos-cangjie-sdk-<host>.zip` with Huawei's
+   published **`cangjie-sdk-linux-x64-*.zip`**: same `cangjie/` tree, same
+   `oh-uni-package.json` (26.0.1.130), `build-tools/bin/cjc` +
+   `tools/bin/{LSPServer,LSPMacroServer,cjpm,cjlint,cjfmt,cjdb}` are Linux
+   ELF x86-64, `third_party/llvm` carries `liblldb.so.15.0.4` + Linux
+   `lldb-server`, and the host triple is `linux_x86_64_cjnative`.
+3. **Grafts `cangjie/api/modules/` (206 `*.cj.d`) from the host bundle** —
+   the published Linux zip omits it, but `cangjie-sdk-path.properties` points
+   `sdk.build.cjdeclPath` at it and the plugin registers `.cj.d` as a
+   declaration file type. The files are target-side (`linux_ohos_aarch64_*`)
+   and byte-identical between the mac and windows bundles, so copying them
+   from either is safe.
+4. Drops the macOS/Windows `dap_server` binaries and the nested SDK zip from
+   the repacked plugin, and smoke-tests `cjc -v` from the merged tree.
+
+**Packaging (opt-in: `WITH_CANGJIE=true`, x86_64 only).** The feature is off
+unless `WITH_CANGJIE=true` (PKGBUILD env, `build.sh --with-cangjie`, or the CI
+input `make_cangjie`), and it is refused on aarch64 (`_cjarch` is empty there):
+Huawei publishes no Linux aarch64 Cangjie SDK. When on, the PKGBUILD resolves
+both zips at the repository root, next to the other user-supplied Huawei
+archives (`devecostudio-cangjie-plugin-{mac,windows}-*.zip` and
+`cangjie-sdk-linux-x64-*.zip`) and fails naming the missing file if either is
+absent. With the flag off, leftover zips are ignored with a `warning` so a
+forgotten flag is visible. `prepare()` extracts and assembles the tree under
+`$srcdir/cangjie/` — including the `cjc -v` smoke test, so a wrong-arch or
+truncated zip fails the build — and `package()` copies it to
+`sdk/default/cangjie/` plus `plugins/Cangjie/`, the exact formats DevEco
+expects, so `pacman -U` is the whole install. CI feeds the zips from
+`cangjie_plugin_zip_url` / `cangjie_sdk_zip_url`, which download under their
+original names (the name is the discovery key) and are only fetched when
+`make_cangjie` is on. The global cleanup leaves the payload alone except for
+its 53 `*.dll` (Windows-host libraries, deleted like every other non-Linux
+file) and the exec-bit pass restores `cjc`/`LSPServer` from the ELF magic.
+`makedepends` gains `unzip`.
+
+Verification traps worth re-checking on a new release:
+
+- `unzip`/`bsdtar` only — both SDK zips carry symlinks (`cjc-frontend ->
+  cjc`, `cjdb -> ../../third_party/llvm/bin/lldb`, 24 of them on the Linux
+  build) and 7z drops chained links (issue #10).
+- The Linux SDK binaries embed **Mach-O rpaths** (`LSPServer`:
+  `@loader_path/../lib`, `cjpm`: `@loader_path/../../runtime/lib/
+  linux_x86_64_cjnative`), which the ELF loader ignores — only `cjfmt` has
+  the correct `$ORIGIN/../lib`. Without `LD_LIBRARY_PATH` they die with
+  `libcangjie-lsp.so: cannot open shared object file`. The wrapper therefore
+  exports `LD_LIBRARY_PATH` (host `tools/lib` + `runtime/lib/<host triple>`)
+  and `DEVECO_CANGJIE_PATH`; `third_party/llvm/lib` is deliberately left out
+  because it ships `libxml2.so.16`/`libLLVM.so` that would shadow system
+  libraries for every IDE child.
+- SDK discovery: `CangjieIdeaSdkInfoHandler.addExtendComponents` resolves
+  `toolchains`' parent + `cangjie`, i.e. **`<sdk root>/default/cangjie/`** —
+  a plain directory check, no `sdk-pkg.json` entry. `CangjieSdkUtil`
+  (`DEVECO_CANGJIE_PATH`, `~/.cangjie-sdk`, `uni-package.json` /
+  `oh-uni-package.json`, no version gate) is the SDK-manager side only.
+- `CangjieSdkSync.getSdkZipFileName()` returns `""` on Linux (only
+  `isWindows`/`isMac` branches exist), so the plugin's own bundled-SDK
+  install is a silent no-op there; installing the SDK by hand is the
+  supported path. The SDK-manager jar also has its own `OsTypeUtil` — the
+  same class the `osType` cloud-list patch bends in `sdk-core`, so the Cangjie
+  component's online SDK list would hit the same empty-list problem.
+- `CangjieCompileArg` / `CangjieFormatCodeHandler` inject **DYLD_*** only
+  and, on the non-Win/non-Mac branch, point at
+  `runtime/lib/linux_ohos_aarch64_cjnative` (the OHOS *target* runtime, not
+  the host one) — harmless once `LD_LIBRARY_PATH` names the host triple
+  first, but do not "fix" it by symlinking target dirs.
+- **Debugger stays unavailable on Linux**: no `dap_server` Linux binary
+  exists in any of the three archives, and `OhFilePathUtils` only maps
+  `dap_server.exe` / `dap_server-macos_{x64,aarch64}` (the mac binary is a
+  Huawei CI build linking `liblldb.15.0.4` + libuv + libssh2). Same posture
+  as the Previewer — document, don't fake it.
+
 ### Dual SDK: 26.0.0 vs older (6.1.1 etc.)
 
 DevEco 26.0.0 shipped SDK components as Beta2 (`releaseType: Beta2`,
@@ -1038,6 +1125,9 @@ each is ~3–4 GB:
       works, no "clangd setExecutable failed" notification
       (`ls -l /opt/devecostudio/tools/llvm/server/lsp/linux/clangd` is owned
       by the desktop user)
+- [ ] Cangjie (optional, user-assembled): open a `.cj` file — completion and
+      navigation work, `cjfmt` runs, `cjlint` reports; debugging is expected
+      to fail (no Linux `dap_server`)
 - [ ] CEF UI works: project structure dialog, markdown preview
 - [ ] Device Manager: emulator list loads; create/start/stop/edit/delete
 - [ ] Debugging from the run panel (emulator started via CLI or IDE)

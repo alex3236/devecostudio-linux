@@ -37,6 +37,9 @@ CARCH=${CARCH:-$(uname -m)}
 case "$CARCH" in
   x86_64)
     _cliarch=x64
+    _cjarch=x64                  # cangjie-sdk-linux-x64-*.zip (x86_64 only)
+    _cj_triple=linux_x86_64_cjnative
+    _cj_emachine=62              # ELF e_machine
     _idea_file=idea-${_ideaver}.tar.gz
     _native_dir=linux-x86_64     # IDEA lib/native/<dir>
     _jna_dir=amd64               # IDEA lib/jna/<dir>/libjnidispatch.so
@@ -49,6 +52,7 @@ case "$CARCH" in
     ;;
   aarch64)
     _cliarch=arm64
+    _cjarch=""                   # Huawei ships no Linux aarch64 Cangjie SDK
     _idea_file=idea-${_ideaver}-aarch64.tar.gz
     _native_dir=linux-aarch64
     _jna_dir=aarch64
@@ -77,6 +81,28 @@ _expose_cli_tools=true
 # codelinter and Emulator are generic names that may collide with other
 # packages; prefix them with "h" unless you opt out.
 _hprefix_generic_tools=true
+# ── Optional Cangjie (仓颉) plugin + SDK, x86_64 only ──
+# Off by default. Set WITH_CANGJIE=true (or ./build.sh --with-cangjie, or the
+# CI input make_cangjie) and place both zips next to devecostudio-mac.zip /
+# commandline-tools-linux-*.zip (repository root):
+#   devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip
+#   cangjie-sdk-linux-x64-<ver>.zip
+# Huawei publishes no Linux aarch64 Cangjie SDK, so aarch64 builds cannot
+# include it (_cjarch is empty there). The package bundles a working Linux
+# variant: the plugin's jars are host-independent; the SDK is Huawei's
+# published Linux zip with api/modules grafted in. See DETAILS.md, "Cangjie
+# plugin (仓颉): Linux build".
+_with_cangjie=${WITH_CANGJIE:-false}
+_pkgbuild_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+_cangjie_plugin_zip=""
+_cangjie_sdk_zip=""
+if [[ "$_with_cangjie" == "true" && -n "$_cjarch" ]]; then
+  _cangjie_plugin_zip=$(ls "$_pkgbuild_dir"/devecostudio-cangjie-plugin-mac-*.zip \
+                           "$_pkgbuild_dir"/devecostudio-cangjie-plugin-windows-*.zip \
+                           2>/dev/null | head -1)
+  _cangjie_sdk_zip=$(ls "$_pkgbuild_dir"/cangjie-sdk-linux-"$_cjarch"-*.zip \
+                        2>/dev/null | head -1)
+fi
 # Shared scripts (single source of truth under scripts/); checked at the
 # start of prepare() so a missing file fails before any extraction.
 _shared_scripts=(
@@ -109,7 +135,7 @@ depends=(
 optdepends=(
   'fcitx5: Chinese input method support for JBR JCEF'
 )
-makedepends=('jq' 'p7zip' 'python' 'patchelf')
+makedepends=('jq' 'p7zip' 'python' 'patchelf' 'unzip')
 options=('!strip')
 source=(
   "devecostudio-mac.zip"
@@ -139,6 +165,27 @@ prepare() {
       exit 1
     fi
   done
+
+  # Optional Cangjie bundles: WITH_CANGJIE=true requires x86_64 and both zips
+  # (a plugin without its SDK only ships something that cannot work). Off by
+  # default — but say so when the zips are lying around, so a forgotten flag
+  # is visible instead of silently ignored.
+  if [[ "$_with_cangjie" == "true" ]]; then
+    if [[ -z "$_cjarch" ]]; then
+      error "Cangjie: only x86_64 has a Linux Cangjie SDK; WITH_CANGJIE is not supported on $CARCH"
+      exit 1
+    fi
+    if [[ -z "$_cangjie_plugin_zip" ]]; then
+      error "Cangjie: WITH_CANGJIE=true but no devecostudio-cangjie-plugin-{mac,windows}-*.zip in the repository root"
+      exit 1
+    fi
+    if [[ -z "$_cangjie_sdk_zip" ]]; then
+      error "Cangjie: WITH_CANGJIE=true but no cangjie-sdk-linux-$_cjarch-*.zip in the repository root"
+      exit 1
+    fi
+  elif compgen -G "$_pkgbuild_dir/devecostudio-cangjie-plugin-*.zip" >/dev/null; then
+    warning "Cangjie zips present but WITH_CANGJIE is not true — building without Cangjie"
+  fi
 
   # ── Extract Mac DMG ──
   msg2 "Extracting Mac DMG..."
@@ -178,6 +225,68 @@ prepare() {
     error "CLI tools not found (macro error)"
     ls "$srcdir/"
     exit 1
+  fi
+
+  # ── Optional Cangjie plugin + SDK (x86_64 only) ──
+  # The plugin's jars are host-independent (the mac and windows zips carry the
+  # same bytes); only the nested SDK zip and bin/dap_server-* are per-platform.
+  # Reuse the plugin as-is (minus those), substitute Huawei's published Linux
+  # SDK, and graft api/modules: the *.cj.d declarations exist in the host
+  # bundles but not in the published Linux zip, and are target-side, so the
+  # copies are identical between the mac and windows bundles.
+  if [[ "$_with_cangjie" == "true" ]]; then
+    msg2 "Assembling the Linux Cangjie plugin + SDK..."
+    _cj="$srcdir/cangjie"
+    rm -rf "$_cj"
+    mkdir -p "$_cj"
+    # unzip, not 7z: the SDK carries symlinks (cjc-frontend -> cjc,
+    # cjdb -> ../../third_party/llvm/bin/lldb) that 7z drops (issue #10).
+    unzip -q "$_cangjie_plugin_zip" -d "$_cj/plugin"
+    _cjinner=$(unzip -Z1 "$_cangjie_plugin_zip" | grep -E 'harmonyos-cangjie-sdk-[^/]+\.zip$' | head -1)
+    if [[ -z "$_cjinner" ]]; then
+      error "Cangjie: no nested harmonyos-cangjie-sdk-*.zip inside $(basename "$_cangjie_plugin_zip")"
+      exit 1
+    fi
+    unzip -q "$_cangjie_plugin_zip" "$_cjinner" -d "$_cj/inner"
+    unzip -q "$_cj/inner/$_cjinner" -d "$_cj/hostsdk"
+    unzip -q "$_cangjie_sdk_zip" -d "$_cj/sdk"
+    _cjsdk="$_cj/sdk/cangjie"
+    if [[ -d "$_cjsdk/api/modules" ]]; then
+      msg2 "Cangjie: api/modules already present in the Linux SDK"
+    elif [[ -d "$_cj/hostsdk/cangjie/api/modules" ]]; then
+      cp -a "$_cj/hostsdk/cangjie/api/modules" "$_cjsdk/api/"
+    else
+      error "Cangjie: api/modules missing from both the Linux SDK and the host bundle"
+      exit 1
+    fi
+    # Verify the assembled tree actually runs here (wrong-arch zip, broken
+    # download, missing api/modules): fail before packaging, not at runtime.
+    _cjn=$(find "$_cjsdk/api/modules" -type f -name '*.cj*' | wc -l)
+    _cjmachine() { od -An -tu2 -j18 -N2 "$1" 2>/dev/null | tr -d ' '; }
+    _cjelf=$(printf '\177ELF')
+    for _b in "$_cjsdk/build-tools/bin/cjc" "$_cjsdk/build-tools/tools/bin/LSPServer"; do
+      if [[ ! -f "$_b" ]]; then error "Cangjie: $_b missing from the SDK"; exit 1; fi
+      if [[ $(head -c4 "$_b") != "$_cjelf" || "$(_cjmachine "$_b")" != "$_cj_emachine" ]]; then
+        error "Cangjie: $(basename "$_b") is not a $_cjarch ELF binary"
+        exit 1
+      fi
+    done
+    if ! _cjv=$(LD_LIBRARY_PATH="$_cjsdk/build-tools/tools/lib:$_cjsdk/build-tools/runtime/lib/$_cj_triple" \
+                  "$_cjsdk/build-tools/bin/cjc" -v 2>&1) || [[ -z "$_cjv" ]]; then
+      error "Cangjie: cjc from the assembled SDK does not run"
+      exit 1
+    fi
+    _cjv=$(printf '%s\n' "$_cjv" | head -1)
+    msg2 "Cangjie: $_cjn api/modules files; $_cjv"
+    # Drop the per-platform bits from the plugin and give it the name it will
+    # carry under plugins/ (the IDE does not care, the path just stays stable).
+    _cjplugdir=$(find "$_cj/plugin" -mindepth 1 -maxdepth 1 -type d | head -1)
+    if [[ -z "$_cjplugdir" ]]; then error "Cangjie: unexpected plugin zip layout"; exit 1; fi
+    rm -f "$_cjplugdir"/harmonyos-cangjie-sdk-*.zip "$_cjplugdir"/bin/dap_server*
+    rmdir "$_cjplugdir/bin" 2>/dev/null || true
+    mv "$_cjplugdir" "$_cj/plugin-Cangjie"
+  else
+    msg2 "Cangjie disabled (WITH_CANGJIE is not true) — skipping the optional plugin"
   fi
 }
 
@@ -349,6 +458,16 @@ package() {
   # SDK
   rm -rf "$_pkg/sdk"
   cp -a "$_cli/sdk/" "$_pkg/sdk/"
+
+  # Optional Cangjie component + plugin (assembled in prepare()). The plugin
+  # resolves the SDK as <sdk root>/cangjie (the dir next to openharmony/,
+  # see CangjieIdeaSdkInfoHandler), and a bundled plugin is just
+  # plugins/<dir>/lib/*.jar — the shape prepare() left in plugin-Cangjie.
+  if [[ "$_with_cangjie" == "true" && -d "$srcdir/cangjie/plugin-Cangjie" ]]; then
+    msg2 "Installing the optional Cangjie SDK + plugin..."
+    cp -a "$srcdir/cangjie/sdk/cangjie" "$_pkg/sdk/default/"
+    cp -a "$srcdir/cangjie/plugin-Cangjie" "$_pkg/plugins/Cangjie"
+  fi
 
   # CLI terminal wrappers (bin/hvigorw, bin/ohpm, bin/hstack, bin/codelinter, bin/Emulator)
   # stay under tools/bin/ for the IDE; optionally expose them via /usr/bin

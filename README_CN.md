@@ -263,6 +263,21 @@ IDE 运行需要捆绑的华为命令行工具，它们也可以独立在终端�
 
 本项目可以为 DevEco CLI 提供环境支持。设置 `DEVECO_CLI_STUDIO_PATH=/opt/devecostudio` 即可。
 
+### 仓颉（Cangjie）插件
+
+华为只为 Windows 和 macOS 发布仓颉插件及其 SDK，但插件本体与宿主无关：把两个 zip 放到仓库根目录（和 `devecostudio-mac.zip` 放在一起），再用 `WITH_CANGJIE=true`（PKGBUILD）或 `./build.sh --with-cangjie` 开启，打出来的包就自带可用的 Linux 版：
+
+- `devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip` —— 华为开发者网站
+- `cangjie-sdk-linux-x64-<ver>.zip` —— 仓颉官网下载页
+
+默认关闭，且只支持 x86_64（华为没有发布 Linux aarch64 版仓颉 SDK）；开启但缺 zip 时构建会报错并指出缺哪个文件。
+
+CI 用布尔输入 `make_cangjie` 加两个 URL 输入 `cangjie_plugin_zip_url` / `cangjie_sdk_zip_url`（文件名必须保持原样，PKGBUILD 按文件名识别）。
+
+`makepkg`（或 `./build.sh`）会自动组装合并版 SDK（华为发布的 Linux SDK + 只有 mac/windows 包才带的 `api/modules` 声明文件），并连同插件分别安装到 `sdk/default/cangjie/` 和 `plugins/Cangjie/`——装完包即可使用，无需任何手工步骤。
+
+编码补全、构建、格式化和 lint 可用；**调试不可用**——华为没有提供 Linux 版 `dap_server`。
+
 ## 这是如何实现的？
 
 PKGBUILD 解压 Mac DMG，取出平台无关的部分，然后用 IntelliJ IDEA 的 Linux 对应组件替换 macOS 专属部分（启动器、JBR、原生库）。vmoptions 和 product-info.json 会在构建时动态转换，让 IDE 知道自己运行在 Linux 上。

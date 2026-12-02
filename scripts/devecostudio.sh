@@ -119,4 +119,28 @@ if os.path.exists(p) and os.path.getsize(p) > 0:
         pass
 PYEOF
 fi
+# Cangjie plugin (仓颉): the plugin looks for the SDK as <ohos sdk root>/cangjie
+# (the directory next to openharmony/toolchains) or via DEVECO_CANGJIE_PATH.
+# Its Linux binaries carry Mach-O rpaths (@loader_path/...), which the ELF
+# loader ignores, so the host libraries must come from LD_LIBRARY_PATH —
+# the plugin itself only sets DYLD_* (macOS). Point at the host triple, not
+# the linux_ohos_* target triples: those hold aarch64 .so files.
+# third_party/llvm/lib is deliberately not added: it ships libxml2.so.16 and
+# libLLVM.so, which would shadow system libraries for every IDE child, and
+# only the (unavailable) debugger/cjdb needs it.
+_ide_home=$(dirname "$(dirname "$(readlink -f "$0")")")
+case "$(uname -m)" in
+  x86_64)  _cj_triple=linux_x86_64_cjnative ;;
+  aarch64) _cj_triple=linux_aarch64_cjnative ;;
+  *)       _cj_triple="" ;;
+esac
+for _cj in "$_ide_home"/sdk/*/cangjie; do
+  [[ -d "$_cj/build-tools/tools/lib" ]] || continue
+  export DEVECO_CANGJIE_PATH="$_cj"
+  _cj_ld="$_cj/build-tools/tools/lib"
+  [[ -z "$_cj_triple" || ! -d "$_cj/build-tools/runtime/lib/$_cj_triple" ]] \
+    || _cj_ld="$_cj_ld:$_cj/build-tools/runtime/lib/$_cj_triple"
+  export LD_LIBRARY_PATH="$_cj_ld${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  break
+done
 exec "$(dirname "$(readlink -f "$0")")/devecostudio" "${_JCEF_ARGS[@]}" "${_RENDER_ARGS[@]}" "$@"
