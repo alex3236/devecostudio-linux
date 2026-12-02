@@ -126,7 +126,7 @@ sha256sums=(
   "${MAC_ZIP_SHA256:-SKIP}"
   "${CLI_ZIP_SHA256:-SKIP}"
   "$_sha_idea"
-  'b530705424c7fdd61c3eaa477d6c79643e5d9d0cf7ecadc8f6e96559b7c6dc2d'
+  '55347160b676c0f8028301e8b6c589fea059b858fb92a868c02039a448ceaa0c'
   "$_sha_python"
 )
 
