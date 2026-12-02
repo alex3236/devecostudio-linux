@@ -89,8 +89,17 @@ jobs:
             sed -i "s/^pkgver=.*/pkgver=${{ inputs.pkgver }}/" PKGBUILD
             echo "pkgver overridden to ${{ inputs.pkgver }}"
           fi
-          # Cangjie bundle switch; the PKGBUILD only assembles when true.
-          echo "WITH_CANGJIE=${{ inputs.make_cangjie }}" >> "$GITHUB_ENV"
+          # Cangjie bundle switch. x86_64 only: on aarch64 the request is
+          # ignored (Huawei ships no Linux aarch64 Cangjie SDK) and the build
+          # proceeds without it.
+          with_cj=false
+          if [[ "${{ inputs.target_arch }}" == 'x86_64' && "${{ inputs.make_cangjie }}" == 'true' ]]; then
+            with_cj=true
+          fi
+          echo "WITH_CANGJIE=$with_cj" >> "$GITHUB_ENV"
+          if [[ "${{ inputs.target_arch }}" != 'x86_64' && "${{ inputs.make_cangjie }}" == 'true' ]]; then
+            echo "::warning::Cangjie is x86_64 only; skipping the Cangjie bundle for ${{ inputs.target_arch }}"
+          fi
 
       - name: Download source archives
         working-directory: devecostudio
@@ -114,36 +123,36 @@ jobs:
 
           wait
 
-          # Optional Cangjie bundle, gated by the make_cangjie input. The
-          # PKGBUILD discovers these by name at the repo root, so the original
-          # filenames must be kept; WITH_CANGJIE=false (the default) ignores
-          # them and the build is unchanged.
-          if [[ "${{ inputs.make_cangjie }}" == 'true' ]]; then
-            if [[ "${{ inputs.target_arch }}" != 'x86_64' ]]; then
-              echo "Cangjie: only x86_64 has a Linux Cangjie SDK; make_cangjie is not supported for ${{ inputs.target_arch }}" >&2
-              exit 1
+          # Optional Cangjie bundle, x86_64 only (the aarch64 skip warning is
+          # emitted in the pkgver step, so it shows even if a download fails).
+          # The PKGBUILD discovers the files by name at the repo root, so the
+          # original filenames must be kept. With make_cangjie on, both URLs
+          # are required (abort otherwise); URLs without the flag → warning.
+          if [[ "${{ inputs.target_arch }}" == 'x86_64' ]]; then
+            if [[ "${{ inputs.make_cangjie }}" == 'true' ]]; then
+              if [[ -z "${{ inputs.cangjie_plugin_zip_url }}" || -z "${{ inputs.cangjie_sdk_zip_url }}" ]]; then
+                echo "Cangjie: make_cangjie is on but cangjie_plugin_zip_url / cangjie_sdk_zip_url is empty" >&2
+                exit 1
+              fi
+              plugin_url="${{ inputs.cangjie_plugin_zip_url }}"
+              sdk_url="${{ inputs.cangjie_sdk_zip_url }}"
+              plugin_file=$(basename "${plugin_url%%\?*}")
+              sdk_file=$(basename "${sdk_url%%\?*}")
+              if [[ "$plugin_file" != devecostudio-cangjie-plugin-*.zip ]]; then
+                echo "Cangjie: unexpected plugin filename '$plugin_file' (want devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip)" >&2
+                exit 1
+              fi
+              if [[ "$sdk_file" != cangjie-sdk-linux-x64-*.zip ]]; then
+                echo "Cangjie: unexpected SDK filename '$sdk_file' (want cangjie-sdk-linux-x64-<ver>.zip)" >&2
+                exit 1
+              fi
+              curl -fL -o "$plugin_file" "$plugin_url" &
+              curl -fL -o "$sdk_file" "$sdk_url" &
+              wait
+              echo "Cangjie bundle: $plugin_file + $sdk_file"
+            elif [[ -n "${{ inputs.cangjie_plugin_zip_url }}" || -n "${{ inputs.cangjie_sdk_zip_url }}" ]]; then
+              echo "::warning::Cangjie URLs were provided but make_cangjie is off — ignoring them"
             fi
-            if [[ -z "${{ inputs.cangjie_plugin_zip_url }}" || -z "${{ inputs.cangjie_sdk_zip_url }}" ]]; then
-              echo "Cangjie: make_cangjie is on but cangjie_plugin_zip_url / cangjie_sdk_zip_url is empty" >&2
-              exit 1
-            fi
-            cj_arch=x64
-            plugin_url="${{ inputs.cangjie_plugin_zip_url }}"
-            sdk_url="${{ inputs.cangjie_sdk_zip_url }}"
-            plugin_file=$(basename "${plugin_url%%\?*}")
-            sdk_file=$(basename "${sdk_url%%\?*}")
-            if [[ "$plugin_file" != devecostudio-cangjie-plugin-*.zip ]]; then
-              echo "Cangjie: unexpected plugin filename '$plugin_file' (want devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip)" >&2
-              exit 1
-            fi
-            if [[ "$sdk_file" != cangjie-sdk-linux-"${cj_arch}"-*.zip ]]; then
-              echo "Cangjie: unexpected SDK filename '$sdk_file' (want cangjie-sdk-linux-${cj_arch}-<ver>.zip for target_arch=${{ inputs.target_arch }})" >&2
-              exit 1
-            fi
-            curl -fL -o "$plugin_file" "$plugin_url" &
-            curl -fL -o "$sdk_file" "$sdk_url" &
-            wait
-            echo "Cangjie bundle: $plugin_file + $sdk_file"
           fi
 
       - name: Build and package inside archlinux container (x86_64)

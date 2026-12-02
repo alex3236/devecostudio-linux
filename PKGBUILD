@@ -87,9 +87,9 @@ _hprefix_generic_tools=true
 # commandline-tools-linux-*.zip (repository root):
 #   devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip
 #   cangjie-sdk-linux-x64-<ver>.zip
-# Huawei publishes no Linux aarch64 Cangjie SDK, so aarch64 builds cannot
-# include it (_cjarch is empty there). The package bundles a working Linux
-# variant: the plugin's jars are host-independent; the SDK is Huawei's
+# Huawei publishes no Linux aarch64 Cangjie SDK, so aarch64 builds skip the
+# request with a warning (_cjarch is empty there). The package bundles a
+# working Linux variant: the plugin's jars are host-independent; the SDK is Huawei's
 # published Linux zip with api/modules grafted in. See DETAILS.md, "Cangjie
 # plugin (仓颉): Linux build".
 _with_cangjie=${WITH_CANGJIE:-false}
@@ -166,15 +166,13 @@ prepare() {
     fi
   done
 
-  # Optional Cangjie bundles: WITH_CANGJIE=true requires x86_64 and both zips
-  # (a plugin without its SDK only ships something that cannot work). Off by
-  # default — but say so when the zips are lying around, so a forgotten flag
-  # is visible instead of silently ignored.
-  if [[ "$_with_cangjie" == "true" ]]; then
-    if [[ -z "$_cjarch" ]]; then
-      error "Cangjie: only x86_64 has a Linux Cangjie SDK; WITH_CANGJIE is not supported on $CARCH"
-      exit 1
-    fi
+  # Optional Cangjie bundles. x86_64 only: on aarch64 the request is skipped
+  # with a warning (Huawei publishes no Linux aarch64 SDK — there is nothing
+  # to assemble). On x86_64, WITH_CANGJIE=true requires both zips; a plugin
+  # without its SDK only ships something that cannot work, so fail naming the
+  # missing file. Off by default — but say so when the zips are lying around,
+  # so a forgotten flag is visible instead of silently ignored.
+  if [[ "$_with_cangjie" == "true" && -n "$_cjarch" ]]; then
     if [[ -z "$_cangjie_plugin_zip" ]]; then
       error "Cangjie: WITH_CANGJIE=true but no devecostudio-cangjie-plugin-{mac,windows}-*.zip in the repository root"
       exit 1
@@ -183,6 +181,8 @@ prepare() {
       error "Cangjie: WITH_CANGJIE=true but no cangjie-sdk-linux-$_cjarch-*.zip in the repository root"
       exit 1
     fi
+  elif [[ "$_with_cangjie" == "true" ]]; then
+    warning "Cangjie: only x86_64 has a Linux Cangjie SDK; skipping on $CARCH"
   elif compgen -G "$_pkgbuild_dir/devecostudio-cangjie-plugin-*.zip" >/dev/null; then
     warning "Cangjie zips present but WITH_CANGJIE is not true — building without Cangjie"
   fi
@@ -234,7 +234,7 @@ prepare() {
   # SDK, and graft api/modules: the *.cj.d declarations exist in the host
   # bundles but not in the published Linux zip, and are target-side, so the
   # copies are identical between the mac and windows bundles.
-  if [[ "$_with_cangjie" == "true" ]]; then
+  if [[ "$_with_cangjie" == "true" && -n "$_cangjie_plugin_zip" ]]; then
     msg2 "Assembling the Linux Cangjie plugin + SDK..."
     _cj="$srcdir/cangjie"
     rm -rf "$_cj"
@@ -286,7 +286,7 @@ prepare() {
     rmdir "$_cjplugdir/bin" 2>/dev/null || true
     mv "$_cjplugdir" "$_cj/plugin-Cangjie"
   else
-    msg2 "Cangjie disabled (WITH_CANGJIE is not true) — skipping the optional plugin"
+    msg2 "Cangjie skipped (disabled, or no Linux Cangjie SDK for $CARCH)"
   fi
 }
 

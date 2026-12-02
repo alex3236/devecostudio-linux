@@ -706,8 +706,12 @@ What `prepare()` does:
 
 **Packaging (opt-in: `WITH_CANGJIE=true`, x86_64 only).** The feature is off
 unless `WITH_CANGJIE=true` (PKGBUILD env, `build.sh --with-cangjie`, or the CI
-input `make_cangjie`), and it is refused on aarch64 (`_cjarch` is empty there):
-Huawei publishes no Linux aarch64 Cangjie SDK. When on, the PKGBUILD resolves
+input `make_cangjie`). On aarch64 the request is **skipped with a warning**
+instead of failing (`_cjarch` is empty there): Huawei publishes no Linux
+aarch64 Cangjie SDK, and failing the whole build for an impossible optional
+feature helps nobody. CI follows the same rules: aarch64 + `make_cangjie` →
+warning and skip; x86_64 + `make_cangjie` without both URLs → abort; URLs
+given with `make_cangjie` off → warning, ignored. When on, the PKGBUILD resolves
 both zips at the repository root, next to the other user-supplied Huawei
 archives (`devecostudio-cangjie-plugin-{mac,windows}-*.zip` and
 `cangjie-sdk-linux-x64-*.zip`) and fails naming the missing file if either is

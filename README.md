@@ -303,9 +303,10 @@ variant when you opt in. Put both zips in the repository root next to
 - `cangjie-sdk-linux-x64-<ver>.zip` — Cangjie download page
 
 and enable it with `WITH_CANGJIE=true` (PKGBUILD) or `./build.sh
---with-cangjie`. It is off by default and x86_64 only (Huawei publishes no
-Linux aarch64 Cangjie SDK); an enabled build without the zips fails with a
-message naming the missing file.
+--with-cangjie`. It is off by default and x86_64 only — on aarch64 the flag is
+skipped with a warning, since Huawei publishes no Linux aarch64 Cangjie SDK.
+An enabled build without the zips fails with a message naming the missing
+file.
 
 CI takes the same switch as the `make_cangjie` input plus two URL inputs,
 `cangjie_plugin_zip_url` and `cangjie_sdk_zip_url` (filenames must keep their

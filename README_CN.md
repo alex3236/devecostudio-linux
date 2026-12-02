@@ -269,7 +269,7 @@ IDE 运行需要捆绑的华为命令行工具，它们也可以独立在终端�
 - `devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip` —— 华为开发者网站
 - `cangjie-sdk-linux-x64-<ver>.zip` —— 仓颉官网下载页
 
-默认关闭，且只支持 x86_64（华为没有发布 Linux aarch64 版仓颉 SDK）；开启但缺 zip 时构建会报错并指出缺哪个文件。
+默认关闭，且只支持 x86_64——在 aarch64 上即使开启也会跳过并给出警告（华为没有发布 Linux aarch64 版仓颉 SDK）；x86_64 开启但缺 zip 时构建会报错并指出缺哪个文件。
 
 CI 用布尔输入 `make_cangjie` 加两个 URL 输入 `cangjie_plugin_zip_url` / `cangjie_sdk_zip_url`（文件名必须保持原样，PKGBUILD 按文件名识别）。
 
