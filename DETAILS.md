@@ -10,7 +10,7 @@ view; this is the developer-facing view.
 | Source | What it provides | Why |
 |---|---|---|
 | **Mac DMG** (`devecostudio-mac.zip`) | `lib/*.jar`, `plugins/`, `modules/`, `license/`, `build.txt`, `bin/devecostudio.svg`, `bin/idea.properties`, `bin/devecostudio.vmoptions`, `Resources/product-info.json`, `tools/UxTestService` | Huawei ships DevEco Studio for Windows, macOS, and Linux. The Windows installer is an `.exe` that is painful to extract and lags in version; the Mac DMG extracts trivially with `7z x` and all of these files are platform-independent (Java bytecode, resources, templates). |
-| **JetBrains IDEA tarball** (`idea-${_ideaver}.tar.gz`) | `jbr/`, `bin/idea` launcher, `bin/fsnotifier`, `lib/native/linux-x86_64/`, `lib/pty4j/linux/`, `lib/jna/amd64/`, `lib/skiko-awt-runtime-all/` | The macOS-specific bits (JBR, launcher, native `.so`s) are replaced with Linux ones. DevEco's build number is pinned to a specific IDEA baseline — see "IDEA version matching" below. |
+| **JetBrains IDEA tarball** (`idea-${_ideaver}.tar.gz`) | `jbr/`, `bin/idea` launcher, `bin/fsnotifier`, `lib/native/linux-x86_64/`, `lib/pty4j/linux/`, `lib/jna/amd64/`, `lib/skiko-awt-runtime-all/` | The macOS-specific bits (JBR, launcher, native `.so`s) are replaced with Linux ones. DevEco pins a specific IDEA baseline — see "Upstream baseline" below. |
 | **Command Line Tools for Linux** (`commandline-tools-linux-x64.zip`) | `sdk/`, `tool/node/`, `hvigor/`, `ohpm/`, `hstack/`, `codelinter/`, `emulator/`, `arktsdoc/`, `bin/` wrappers | The CLI zip already contains Linux-native versions of every tool, and its SDK is the one the IDE needs. |
 
 Everything from the Mac DMG that is not on the list above is either
@@ -511,11 +511,49 @@ resolves `SHELLDIR/../..` = `/opt/devecostudio/tools` and references
 codelinter's (`$ROOT_DIR/tool/node` → `$ROOT_DIR/node`, `$ROOT_DIR/sdk` →
 `$ROOT_DIR/../sdk`). Both are exposed via `tools/bin/arktsdoc`.
 
+### Upstream baseline (26.0.1.450)
+
+`product-info.json` reports `buildNumber 261.23567.138.36.2601450`. The IDEA
+platform base is **261.23567**, identical to 26.0.0.851
+(`261.23567.138.36.2600851`) — only Huawei's trailing build suffix moved. The
+`_ideaver` tarball therefore stays **2026.1.3** (build 261.25134.95, same 261
+branch, already proven on 851); there is no buildNumber evidence for
+downgrading it to 2026.1.1.
+
+Every assumption the port relies on was re-checked against the 26.0.1.450
+content itself, not inherited from 851:
+
+| Assumption | 26.0.1.450 |
+|---|---|
+| default SDK component (`sdk/default/openharmony/ets/oh-uni-package.json`) | apiVersion 26, platformVersion 26.0.1, `releaseType: Release`, version 26.0.1.130 |
+| hvigor / ohpm | 6.26.22 / 26.0.1.220 |
+| `validate-util.js` site (compileSdkVersion bypass) | `hvigor-ohos-plugin/src/utils/validate/validate-util.js`, pattern unique |
+| `hmos-sdk-loader.js` site (`COMPILE_SDK_VERSION_MISMATCH`) | unchanged, pattern unique |
+| Previewer patch site (`@ohos/coverage/.../localTest/previewer.js`) | unchanged path, same `isShouldKillPreviewer` / `close` markers |
+| IDE sync jar (`HosIntegrationChecker`) | `plugins/harmony/lib/hos-project-mgmt-26.0.1.450.jar`, byte pattern unique |
+| emulator `osType` (`OsTypeUtil` in `plugins/openharmony/lib/sdk-core-*.jar`) | `sdk-core-26.0.1.450.jar`, class present |
+| `Emulator` bzip2 soname | still `NEEDED libbz2.so.1.0`, RPATH unchanged |
+| node layout, codelinter/arktsdoc wrapper strings, `prepare()` exclude list | unchanged |
+| appanalyzer jar + resources | `hos-app-analyzer-26.0.1.450.jar`, `python/3.12/requirements_external.json` present |
+| plugins | `ohos-trace` still shipped (still removed); no `Cangjie` directory |
+
+All five patch systems were executed against the extracted 450 files in a
+scratch tree: the emulator-list, previewer and three extra-SDK patches all
+reported `patched`, and a second run `already patched`.
+
+Two notes. Huawei fixed the torchvision pin upstream — the 450
+`requirements_external.json` already pairs `torch 2.2.2` with
+`torchvision 0.17.2`, so the wrapper's pin is now a no-op (kept for older
+CLI zips). And the CLI grew four more `bin/` tools (`appanalyzer`,
+`api-compat`, `arkts-lsp`, `codescanner`) that this package does not expose;
+`/usr/bin` exposure is unchanged.
+
 ### Dual SDK: 26.0.0 vs older (6.1.1 etc.)
 
 DevEco 26.0.0 shipped SDK components as Beta2 (`releaseType: Beta2`,
 26.0.0.32), so built artifacts declared `Beta2`. From 26.0.0.821 on, the
-bundled SDK is a **Release** one (26.0.0.105) — the default install
+bundled SDK is a **Release** one (26.0.0.105 in 851, 26.0.1.130 in 450)
+— the default install
 produces `Release` artifacts and needs no patches. The extra-SDK machinery
 remains for older SDKs (e.g. 6.1.1 Release), switchable per project via
 `compileSdkVersion`.
@@ -586,7 +624,8 @@ The patches:
 All patches are idempotent and pattern-matched, so they keep no backup
 files — an earlier pair of `.orig` dumps under `hvigor-patch-backup/`
 (workspace root, never committed) has been dropped. The string patterns
-and the jar byte sequence were re-verified on 26.0.0.851 (hvigor 6.26.8) —
+and the jar byte sequence were re-verified on 26.0.0.851 (hvigor 6.26.8) and
+again on 26.0.1.450 (hvigor 6.26.22) —
 unchanged from 6.26.4. A miss only warns; if you need the pristine file
 again, take it from the CLI zip
 (`command-line-tools/hvigor/hvigor-ohos-plugin/src/...`).
@@ -621,7 +660,7 @@ re-apply them after an upgrade (it used to `exit 1` there, so the old
 | project compileSdkVersion | SDK used | artifact |
 |---|---|---|
 | `'6.1.1(24)'` | HarmonyOS-6.1.1 | `Release`, compileSdkVersion 6.1.1.125 |
-| `'26.0.0'` (or unset) | default | `Release`, compileSdkVersion 26.0.0.105 |
+| `'26.0.0'` (or unset) | default | `Release`, compileSdkVersion 26.0.1.130 in 450 (26.0.0.105 in 851) |
 
 **Caveats:**
 

@@ -15,9 +15,13 @@
 
 pkgname=devecostudio
 pkgdesc='Huawei DevEco Studio repackaged for Arch Linux'
-pkgver=26.0.0.851
+pkgver=26.0.1.450
+# DevEco's product-info.json buildNumber is 261.23567.138.36.2601450 — the
+# same IDEA platform base (261.23567) as 26.0.0.851, so the proven 2026.1.3
+# tarball (build 261.25134.95, same 261 branch) stays; only Huawei's own
+# suffix moved. Do not downgrade this without a buildNumber change.
 _ideaver=2026.1.3
-pkgrel=3
+pkgrel=1
 # ── CLI tool exposure ──
 # The bundled Huawei CLI tools (hvigorw, ohpm, hstack, codelinter, Emulator)
 # live under /opt/devecostudio/tools/bin/. Set _expose_cli_tools=false to
