@@ -110,23 +110,24 @@ Tools zip、哪个 IDEA 归档以及哪个 CPython 构建。
 同样的构建可以在 GitHub Actions 中运行：
 
 1. **Fork** 此仓库。
-2. 打开 **Actions** 标签页，选择 **Build DevEco Studio PKGBUILD** 并点击 **Run workflow**。
+2. 打开 **Actions** 标签页，选择对应架构的工作流（**Build DevEco Studio (x86_64)** 或 **Build DevEco Studio (aarch64)**），点击 **Run workflow**。
 3. 可选："Use workflow from" 选择某个已发布的 tag。
-4. 选择 **`target_arch`**（`x86_64` 或 `aarch64`），并填写两个下载 URL：
+4. 填写两个下载 URL：
    - `mac_zip_url` — Mac zip 的 URL
    - `cli_zip_url` — 与所选架构对应的 Linux Command Line Tools zip 的 URL
 5. 可选地覆盖版本号和校验值（留空则使用默认值）：
    - `pkgver` — 例如 `6.1.1.280`
    - `mac_zip_sha256` / `cli_zip_sha256` — 两个 zip 的 SHA256；留空则不校验（即 PKGBUILD 的 `SKIP` 默认值）
 6. 选择要构建的工件——取消勾选可缩短耗时，其中 `.rpm` 还会额外占用 16 GB 的 swapfile，是最慢的一步：
-   - `make_arch`、`make_deb`、`make_rpm`、`make_tarball`（默认全选）
-7. 运行结束后，从运行页面下载对应平台的 artifact：
+   - `make_arch`（仅 x86_64）、`make_deb`、`make_rpm`、`make_tarball`（默认全选）
+7. x86_64 工作流还提供可选的仓颉打包（`make_cangjie` + 两个 `cangjie_*_zip_url`）；aarch64 工作流没有这些输入，因为华为没有发布 Linux aarch64 版仓颉 SDK。
+8. 运行结束后，从运行页面下载对应平台的 artifact：
    - `devecostudio-arch-x86_64` — Arch 包
    - `devecostudio-deb-<arch>` — Debian/Ubuntu 包
    - `devecostudio-rpm-<arch>` — Fedora/RHEL 包
    - `devecostudio-tarball-<arch>` — 任何其他发行版
 
-每次运行只构建一个架构。`aarch64` 跑在 GitHub 的 ARM runner 上，那里没有
+每次运行只构建一个架构（两个独立工作流）。`aarch64` 跑在 GitHub 的 ARM runner 上，那里没有
 makepkg，因此不产出 Arch 包——在 Arch Linux ARM 上请用 `makepkg -si` 本地构建。
 
 GitHub 账户在公共仓库上可以免费使用 Actions。
