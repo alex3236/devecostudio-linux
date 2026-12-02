@@ -6,7 +6,7 @@
   <img src=".github/images/poster.png" alt="poster" width="80%" />
 </p>
 
-Thanks to [Cris.Q](https://crisq.top/blog/deveco_linux_porting_notes) for the original porting notes that inspired this project.
+Thanks to [Cris.Q's porting notes](https://crisq.top/blog/deveco_linux_porting_notes), which inspired this project.
 
 This is an Arch Linux PKGBUILD that packages DevEco Studio (Huawei's IDE for HarmonyOS development) from its Mac DMG distribution, bringing it to Linux with the help of JetBrains' IntelliJ IDEA native launcher and JBR.
 
@@ -31,19 +31,14 @@ Always check `PKGBUILD` yourself before using.
 
 First, download two files from Huawei's website:
 
-1. **DevEco Studio ${pkgver} for Mac** — either the Intel or the ARM build; only
-   its platform-independent files are used.
-2. **Command Line Tools for Linux**, matching the architecture you are building
-   for: `x86_64` → *Linux (x64)*, `aarch64` → *Linux (ARM64)*.
+1. **DevEco Studio ${pkgver} for Mac**
+2. The **Command Line Tools for Linux** matching the target architecture
 
 Place both `.zip` files next to the PKGBUILD, **renamed** to `devecostudio-mac.zip`
 and `commandline-tools-linux-x64.zip` (or `commandline-tools-linux-arm64.zip`).
-`build.sh` also accepts Huawei's original versioned filenames; makepkg needs the
-rename.
 
-Both `x86_64` and `aarch64` are packaged. The build is not a cross build: the
-JBR, launcher, native libraries, node, the emulator and the SDK host toolchains
-all come from target-architecture archives, so the build host has to match.
+Both `x86_64` and `aarch64` are supported; the build host has to match the
+target architecture.
 
     # Clone the repo
     git clone https://github.com/alex3236/devecostudio-linux.git
@@ -61,16 +56,9 @@ What to do next depends on your distro:
 
     makepkg -si
 
-makepkg reads `CARCH` from the host, so on Arch Linux ARM this builds the
-aarch64 package and everywhere else the x86_64 one.
+makepkg builds the package for the machine's own architecture.
 
-The two Huawei zips are not checksum-verified (`SKIP` in `sha256sums`): their
-download URLs are signed and short-lived, and Huawei republishes the same
-version with different bytes. The IDEA and CPython tarballs are verified; if
-one of those reports a mismatch, update the sums with:
-
-    updpkgsums
-
+Note: the zips from Huawei are not checksum-verified.
 </ul>
 </details>
 
@@ -97,12 +85,10 @@ Then:
     # Example: build the tarball and an rpm package
     ./build.sh --rpm
 
-    # The target architecture defaults to the host; --arch=aarch64 is refused
-    # on an x86_64 machine (every native file comes from target-arch archives)
+    # The target architecture
     ./build.sh --arch=aarch64
 
-Note: the two Huawei zips are not checksum-verified at all; IDEA and CPython
-are, from the PKGBUILD's `sha256sums`.
+Note: the zips from Huawei are not checksum-verified.
 
 </ul>
 </details>
@@ -115,8 +101,6 @@ are, from the PKGBUILD's `sha256sums`.
 <summary><b>Build online (GitHub Actions)</b></summary>
 <br><table><thead><tr><td>
 
-The same build can be run in GitHub Actions:
-
 1. **Fork** this repository.
 2. Open the **Actions** tab, select **Build DevEco Studio PKGBUILD** and click **Run workflow**.
 3. Optionally, "Use workflow from" a tagged release.
@@ -125,8 +109,7 @@ The same build can be run in GitHub Actions:
    - `mac_zip_url` — URL of the Mac zip (Intel or ARM, either works)
    - `cli_zip_url` — URL of the Command Line Tools zip for `target_arch`
 6. Optionally override `pkgver` (leave empty to keep the value in `PKGBUILD`).
-7. Choose which artifacts to build — unchecking one shortens the run, and
-   `.rpm` in particular adds the 16 GB swapfile and the slowest step:
+7. Choose which artifacts to build — selecting only what you need shortens the run
    - `make_arch`, `make_deb`, `make_rpm`, `make_tarball` (all on by default)
 8. When the run finishes, download the artifacts for your architecture:
    - `devecostudio-arch-<arch>` — Arch package (x86_64 only: the aarch64 job
@@ -135,16 +118,36 @@ The same build can be run in GitHub Actions:
    - `devecostudio-rpm-<arch>` — Fedora/RHEL package
    - `devecostudio-tarball-<arch>` — for any other distro
 
-A GitHub account can use Actions for free on public repositories.
+</td></tr></thead></table>
+</details>
+
+<details>
+<summary><b>Enabling the Cangjie plugin (optional)</b></summary>
+<br><table><thead><tr><td>
+
+The Cangjie plugin is not bundled by default.
+
+To enable it (x86_64 only):
+
+1. Prepare the files:
+   - Local build: download them next to the PKGBUILD
+     - `devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip`
+     - `cangjie-sdk-linux-x64-<ver>.zip`
+   - Online build: fill in these fields
+     - `cangjie_plugin_zip_url`
+     - `cangjie_sdk_zip_url`
+
+2. Enable the build flag
+   - Local build (makepkg): `WITH_CANGJIE=true`
+   - Local build (other distros): `./build.sh --with-cangjie`
+   - Online build: the two URLs above plus `make_cangjie`
+
+Note: debugging is unavailable, because Linux has no `dap_server`.
 
 </td></tr></thead></table>
 </details>
 
 ## Installing
-
-This package targets Arch Linux (the makepkg build); the `.deb`/`.rpm`
-builds cover Debian 12+ / Ubuntu 22.04+ and Fedora / RHEL; the tarball
-works on any Linux.
 
     # Arch
     sudo pacman -U devecostudio-*.pkg.tar.zst
@@ -209,11 +212,11 @@ names — and the tarball ships no `/usr/bin` links at all.
 </td></tr></thead></table>
 </details>
 
-### Extra SDKs (older versions)
+### Installing an older SDK
 
-The bundled SDK is HarmonyOS 26.0.0 (Release). An older SDK (e.g. 6.1.1
-Release) can be installed alongside and used per project — useful for
-reproducing issues or building against an older API level.
+The bundled SDK is HarmonyOS 26.0.0 (Release).
+An older SDK (e.g. 6.1.1 Release) can be installed alongside and used per
+project — useful for reproducing issues or building against an older API level.
 
 <details>
 <summary><b>How?</b></summary>
@@ -234,11 +237,10 @@ reproducing issues or building against an older API level.
 
 </td></tr></thead></table>
 
-Installing an older SDK also patches two things so it can actually be used:
-hvigor's `compileSdkVersion` validation and the IDE's project-sync check
-(both are hardwired to the bundled SDK version). A default install stays
-pristine; the patches are applied by `install-extra-sdk.sh` and re-applied
-automatically when the package is upgraded while an extra SDK is present.
+Installing an older SDK applies the patches that make it usable. A default
+install stays pristine; the patches are applied by `install-extra-sdk.sh` and
+re-applied automatically when the package is upgraded while another SDK is
+present.
 
 Note: source code using API 26-only interfaces (e.g. newer camera APIs)
 will not compile against 6.1.1 — adjust or guard the code accordingly.
@@ -273,63 +275,29 @@ IDE's Device Manager.
 </td></tr></thead></table>
 </details>
 
-### DevEco CLI
-
-With Huawei's DevEco CLI, you and your AI Agent can effortlessly handle project initialization, building, signing, and debugging, alongside documentation lookup.
-
-This project provide environment support for DevEco CLI. Simply set `DEVECO_CLI_STUDIO_PATH=/opt/devecostudio`.
-
 ### Previewer
 
 The previewer is unavailable. Huawei has not yet ported the Rosen
 rendering engine to Linux.
 
 This also means `hvigorw test` (local unit tests run through the previewer)
-cannot pass. It should fails within seconds.
+cannot pass. Our patch makes it fail within seconds with an explanation
+instead of hanging.
 
-<details>
-<summary><b>Cangjie (仓颉) plugin — opt-in</b></summary>
-<br><ul>
+### DevEco CLI
 
-Huawei ships the Cangjie plugin and its SDK only for Windows and macOS, but the
-plugin's jars are host-independent: with both zips present the package builds a
-working Linux variant. Put them in the repository root next to
-`devecostudio-mac.zip`:
+With Huawei's DevEco CLI, you and your AI Agent can effortlessly handle project initialization, building, signing, and debugging, alongside documentation lookup.
 
-- `devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip`
-- `cangjie-sdk-linux-x64-<ver>.zip`
+This project provide environment support for DevEco CLI. Simply set `DEVECO_CLI_STUDIO_PATH=/opt/devecostudio`.
 
-and enable it with `WITH_CANGJIE=true` (PKGBUILD) or `./build.sh --with-cangjie`
-(or the `make_cangjie` CI input plus the two URL inputs). It is off by default
-and x86_64 only — on aarch64 the flag is skipped with a warning, since Huawei
-publishes no Linux aarch64 Cangjie SDK. Enabling it without the zips fails with
-a message naming the missing file.
+### C/C++
 
-The build assembles a merged SDK — Huawei's published Linux SDK plus the
-`api/modules` declarations that only the mac/windows bundles carry — and
-installs it as `sdk/default/cangjie/`, together with the plugin as
-`plugins/Cangjie/`. Editing, completion, build, format and lint work;
-**debugging does not**, because Huawei ships no Linux `dap_server` binary.
+The C++ plugin loads its language server from a fixed path,
+`/opt/devecostudio/tools/llvm/server/lsp/linux/clangd`. The package puts a
+wrapper script there that forwards to the SDK's clangd, strips Huawei's private
+options, and patches away the `chmod` the plugin tries to run.
 
-</ul>
-</details>
-
-### C/C++ code intelligence
-
-The C++ plugin looks for its language server at a hardcoded path,
-`/opt/devecostudio/tools/llvm/server/lsp/linux/clangd`. The package installs a
-shim there around the SDK's clangd, which also strips the two Huawei-private
-options that stock clangd rejects. The plugin then `chmod`s that file, so it
-must belong to the user running the IDE — the install hook hands it to the
-installing user, and the IDE reports `clangd setExecutable failed` otherwise.
-
-The tarball has no install hook, and on a multi-user machine only the user the
-hook picked gets C/C++ support. In those cases run this once as the user who
-runs the IDE:
-
-    sudo chown "$USER": /opt/devecostudio/tools/llvm/server/lsp/linux/clangd
-
-## How does this work?
+## How it works and troubleshooting
 
 The PKGBUILD extracts the Mac DMG and takes the platform-independent parts,
 then replaces the macOS-specific bits (launcher, JBR, native libraries) with
@@ -352,57 +320,33 @@ all the cross-platform files we need.
 
 ### The emulator
 
-Three emulator-related quirks deserve a mention.
-
-First, Huawei's code only
-distinguishes Mac from non-Mac, and the non-Mac branch hardcodes the
-`Emulator.exe` filename. On Linux that file does not exist, which broke the
-Device Manager and debugging. The package fixes this with a symlink:
-`Emulator.exe -> Emulator` in `tools/emulator/`.
-
-Second, the Device Manager lists the cloud system images — the IDE is
-patched to report `osType` `windows` to Huawei's server, which is what
-Huawei's own Linux CLI emulator does too.
-
-Third, the emulator's software agreements: the IDE launches the emulator
-binary directly, and if the agreements were never accepted it waits
-silently for a `y`. The `Emulator` wrapper auto-accepts them on first use
-(`hemulator ...` when `~/Library/Caches/Huawei/Emulator26.0/.emu_config`
-does not exist runs `-license accept` and exits), so by the time you use
-the IDE the agreements are in place. To opt out of the auto-accept,
-truncate that `.emu_config` file.
+The emulator's software agreements: the IDE launches the emulator binary
+directly, and if the agreements were never accepted it waits silently for a
+`y`. The `Emulator` wrapper auto-accepts them on first use, so by the time
+you use the IDE the agreements are in place. To opt out of the auto-accept,
+truncate `~/Library/Caches/Huawei/Emulator26.0/.emu_config`.
 
 ### Wayland
 
-Most of the IDE runs fine under Wayland, but the CEF-based user interfaces
-— the project structure dialog, markdown preview, and similar — crash their
-GPU process under Wayland (`eglCreateWindowSurface` segfault). The launcher
-wrapper works around this by forcing the X11 backend by default
-(`unset WAYLAND_DISPLAY`, `GDK_BACKEND=x11`), which makes every CEF page
-render correctly through XWayland.
+Under Wayland the CEF GPU process crashes (`eglCreateWindowSurface`
+segfault). The launcher wrapper forces the X11 backend by default to work
+around it.
 
-If you prefer to run under Wayland natively, set
-`DEVECO_DISABLE_X11_WORKAROUND=1` before launching — but expect the CEF
-pages to be blank or broken.
+To override, set `DEVECO_DISABLE_X11_WORKAROUND=1`, but expect CEF pages to
+be blank or broken.
 
 The launcher also enables JCEF's headless + out-of-process rendering by
-default (equivalent to `ide.browser.jcef.headless.enabled` and
-`ide.browser.jcef.out-of-process.enabled` in the registry), which fixes
-blank CEF pages in some environments. Set `DEVECO_DISABLE_JCEF_HEADLESS=1`
-before launching to opt out.
+default to fix blank CEF pages in some environments.
+
+To opt out, set `DEVECO_DISABLE_JCEF_HEADLESS=1`.
 
 ### Software rendering (LLVMpipe)
 
-When the vendor DRM driver fails to load — common on ARM boards, where Mesa
-prints `failed to load driver: sunxi-drm` and `glxinfo -B` reports
-`Accelerated: no` — Mesa falls back to CPU rasterization. On that path the GL
-renderer paints the first frame and then clears the window to black on every
-repaint; hovering a button is enough to lose the window.
+When the vendor DRM driver fails to load, Mesa falls back to CPU
+rasterization.
 
-When `glxinfo -B` reports `Accelerated: no` (or, without `glxinfo`, when no
-`/dev/dri/renderD*` node exists) the launcher passes
-`-Dskiko.renderApi=SOFTWARE -Dsun.java2d.opengl=false`, keeping Compose and
-Java2D off the broken path. Force either behaviour with:
+To work around this, the launcher switches to software rendering when that
+happens. To override:
 
     DEVECO_RENDER_MODE=software devecostudio   # always software
     DEVECO_RENDER_MODE=gl devecostudio         # keep GL even when detected as software
@@ -437,19 +381,19 @@ This project is not affiliated with or endorsed by Huawei.
 <summary><b>Terms, redistribution and component licenses</b></summary>
 <br><table><thead><tr><td>
 
-DevEco Studio is a commercial product owned by Huawei. Before using it, you agree to the HUAWEI DevEco Studio User Agreement (reproduced in LICENSE.huawei). A few clauses worth noting:
+DevEco Studio is a commercial product owned by Huawei. Before using it, you agree to the HUAWEI DevEco Studio User Agreement (reproduced in LICENSE.huawei). As of this writing:
 
-- **Clause 1.6** grants a "limited, non-exclusive, free, non-transferable, non-sublicensable, and revocable" license to use DevEco Studio solely for developing applications that run on OpenHarmony-compatible devices and/or HarmonyOS.
-- **Clause 1.7(f)** prohibits copying or modifying the service, or merging any part of it with other programs.
-- **Clause 1.7(h)** prohibits reverse engineering, decompiling, or creating derivative works.
-- **Clause 1.7(i)** prohibits distributing, selling, or transferring the service.
+- The agreement grants a "limited, non-exclusive, free, non-transferable, non-sublicensable, and revocable" license to use DevEco Studio solely for developing applications that run on OpenHarmony-compatible devices and/or HarmonyOS.
+- The agreement prohibits copying or modifying the service, or merging any part of it with other programs.
+- The agreement prohibits reverse engineering, decompiling, or creating derivative works.
+- The agreement prohibits distributing, selling, or transferring the service.
 
-This packaging project extracts platform-independent files from the Mac DMG and recombines them with Linux-native components (launcher, JBR, native libraries) from IntelliJ IDEA. The Java bytecode and resources are not modified, but configuration files are transformed. This likely constitutes "modification" and "merging" under clauses 1.7(f) and 1.7(h).
+This packaging project extracts platform-independent files from the Mac DMG and recombines them with Linux-native components (launcher, JBR, native libraries) from IntelliJ IDEA. The Java bytecode and resources are not modified, but configuration files are transformed. This likely constitutes "modification" and "merging" as described above.
 
-What this means in practice:
+Please note:
 - Building this package for personal use is what the author does, and the project exists to document that process.
 - Distributing the resulting package to others is likely not permitted under Huawei's terms.
-- If you have legal concerns, consult Huawei's official licensing at https://developer.huawei.com/consumer/cn/deveco-studio/ and your own legal counsel.
+- If you have legal concerns, consult Huawei's official licensing at https://developer.huawei.com/consumer/cn/deveco-studio/ and your legal counsel.
 
 ### Licensing of the packaging scripts
 

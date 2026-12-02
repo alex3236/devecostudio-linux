@@ -6,7 +6,7 @@
   <img src=".github/images/poster.png" alt="poster" width="80%" />
 </p>
 
-感谢 [Cris.Q](https://crisq.top/blog/deveco_linux_porting_notes) 的移植笔记，本项目受其启发。
+感谢 [Cris.Q 的移植笔记](https://crisq.top/blog/deveco_linux_porting_notes)，本项目受其启发。
 
 这是一个 Arch Linux PKGBUILD，将 DevEco Studio（华为的 HarmonyOS 开发 IDE）的 Mac DMG 发行版重新打包到 Linux，借助 JetBrains IntelliJ IDEA 的原生启动器和 JBR 实现。
 
@@ -31,16 +31,13 @@
 
 首先，从华为官网下载两个文件：
 
-1. **DevEco Studio ${pkgver} for Mac** — Intel 版或 ARM 版均可；只取其中的跨平台文件。
-2. **Command Line Tools for Linux**，与目标架构一致：`x86_64` → *Linux (x64)*，
-   `aarch64` → *Linux (ARM64)*。
+1. **DevEco Studio ${pkgver} for Mac**
+2. 与目标架构一致的 **Command Line Tools for Linux**
 
 将两个 `.zip` 放在 PKGBUILD 旁边，并**重命名**为 `devecostudio-mac.zip` 和
 `commandline-tools-linux-x64.zip`（或 `commandline-tools-linux-arm64.zip`）。
-`build.sh` 也接受华为原始的带版本号文件名；makepkg 则需要这个固定名字。
 
-`x86_64` 与 `aarch64` 都支持打包。这不是交叉构建：JBR、启动器、native 库、
-node、模拟器以及 SDK 的宿主工具链都来自目标架构的压缩包，所以构建机器必须与目标架构一致。
+支持 `x86_64` 与 `aarch64`，构建机器需与目标架构一致。
 
     # 克隆仓库
     git clone https://github.com/alex3236/devecostudio-linux.git
@@ -58,11 +55,9 @@ node、模拟器以及 SDK 的宿主工具链都来自目标架构的压缩包�
 
     makepkg -si
 
-makepkg 按宿主架构取 `CARCH`：在 Arch Linux ARM 上构建 aarch64 包，在其他机器上构建 x86_64 包。
+makepkg 将构建与机器架构相同的包。
 
-两个华为 zip 不做校验（`sha256sums` 里为 `SKIP`）：它们的下载链接带签名且短期有效，华为也会用不同的文件内容重发同一版本。IDEA 与 CPython 会校验；若这两项报不符，用下列命令更新：
-
-    updpkgsums
+注意：不会检查来自华为的 zip 文件校验和。
 
 </ul>
 </details>
@@ -90,11 +85,10 @@ makepkg 按宿主架构取 `CARCH`：在 Arch Linux ARM 上构建 aarch64 包，
     # 例：构建 tarball 和 rpm 包
     ./build.sh --rpm
 
-    # 目标架构默认取宿主；在 x86_64 机器上指定 --arch=aarch64 会被拒绝
-    # （所有 native 文件都来自目标架构的压缩包）
+    # 目标架构
     ./build.sh --arch=aarch64
 
-注意：两个华为 zip 完全不校验；IDEA 和 CPython 按 PKGBUILD 的 `sha256sums` 校验。
+注意：不会检查来自华为的 zip 文件校验和。
 
 </ul>
 </details>
@@ -107,7 +101,6 @@ makepkg 按宿主架构取 `CARCH`：在 Arch Linux ARM 上构建 aarch64 包，
 <summary><b>我想用在线构建（GitHub Actions）</b></summary>
 <br><table><thead><tr><td>
 
-同样的构建可以在 GitHub Actions 中运行：
 
 1. **Fork** 此仓库。
 2. 打开 **Actions** 标签页，选择 **Build DevEco Studio PKGBUILD** 并点击 **Run workflow**。
@@ -117,7 +110,7 @@ makepkg 按宿主架构取 `CARCH`：在 Arch Linux ARM 上构建 aarch64 包，
    - `mac_zip_url` — Mac zip 的 URL（Intel 或 ARM 均可）
    - `cli_zip_url` — 与 `target_arch` 对应的 Command Line Tools zip
 6. 可选地覆盖 `pkgver`（留空则使用 `PKGBUILD` 中的值）。
-7. 选择要构建的工件——取消勾选可缩短耗时，其中 `.rpm` 还会额外占用 16 GB 的 swapfile，是最慢的一步：
+7. 选择要构建的工件，建议只选择所需工件以缩短耗时
    - `make_arch`、`make_deb`、`make_rpm`、`make_tarball`（默认全选）
 8. 运行结束后，从运行页面下载对应架构的 artifact：
    - `devecostudio-arch-<架构>` — Arch 包（仅 x86_64：aarch64 任务跑在 GitHub 的 ARM runner 上，那里没有 makepkg）
@@ -125,16 +118,36 @@ makepkg 按宿主架构取 `CARCH`：在 Arch Linux ARM 上构建 aarch64 包，
    - `devecostudio-rpm-<架构>` — Fedora/RHEL 包
    - `devecostudio-tarball-<架构>` — 任何其他发行版
 
-GitHub 账户在公共仓库上可以免费使用 Actions。
+</td></tr></thead></table>
+</details>
+
+<details>
+<summary><b>启用仓颉插件（如有需要）</b></summary>
+<br><table><thead><tr><td>
+
+打包时默认不含仓颉插件。
+
+如需启用（仅支持 x86_64）：
+
+1. 准备文件：
+   - 本地构建：下载文件并置于 PKGBUILD 旁
+     - `devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip`
+     - `cangjie-sdk-linux-x64-<ver>.zip`
+   - 在线构建：填写以下字段
+     - `cangjie_plugin_zip_url`
+     - `cangjie_sdk_zip_url`
+
+2. 启用构建标志
+   - 本地构建（makepkg）：`WITH_CANGJIE=true`
+   - 本地构建（其他发行版）：`./build.sh --with-cangjie`
+   - 在线构建：上述两个文件的 URL 及 `make_cangjie`
+
+请留意：调试功能不可用（由于 Linux 缺少 `dap_server`）。
 
 </td></tr></thead></table>
 </details>
 
 ## 安装
-
-此包的目标平台是 Arch Linux（makepkg）；
-`.deb`/`.rpm` 构建覆盖 Debian 12+ / Ubuntu 22.04+ 与 Fedora / RHEL；
-tarball 适用于任何 Linux。
 
     # Arch
     sudo pacman -U devecostudio-*.pkg.tar.zst
@@ -191,7 +204,7 @@ IDE 运行需要捆绑的华为命令行工具，它们也可以独立在终端�
 </td></tr></thead></table>
 </details>
 
-### 额外 SDK（旧版本）
+### 安装旧版本 SDK
 
 内置 SDK 为 HarmonyOS 26.0.0（Release）。
 可以额外安装旧版 SDK（如 6.1.1 Release），按项目切换使用——便于复现问题或针对旧 API 版本构建。
@@ -257,43 +270,12 @@ IDE 运行需要捆绑的华为命令行工具，它们也可以独立在终端�
 
 本项目可以为 DevEco CLI 提供环境支持。设置 `DEVECO_CLI_STUDIO_PATH=/opt/devecostudio` 即可。
 
-<details>
-<summary><b>Cangjie（仓颉）插件——可选</b></summary>
-<br><ul>
-
-华为只为 Windows 与 macOS 提供仓颉插件及其 SDK，但插件的 jar 与宿主平台无关：
-只要备齐两个 zip，构建就会产出一个可用的 Linux 版本。把它们放在 PKGBUILD 同级目录
-（`devecostudio-mac.zip` 旁边）：
-
-- `devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip`
-- `cangjie-sdk-linux-x64-<ver>.zip`
-
-然后用 `WITH_CANGJIE=true`（PKGBUILD）或 `./build.sh --with-cangjie` 开启
-（CI 对应 `make_cangjie` 输入加两个 URL 输入）。默认关闭，且只支持 x86_64——
-在 aarch64 上即使开启也会跳过并给出警告（华为没有发布 Linux aarch64 版仓颉 SDK）。
-开启但缺 zip 时构建会报错并指出缺哪个文件。
-
-构建会拼出一个合并后的 SDK——华为发布的 Linux SDK 加上只有 mac/windows 包里才有的
-`api/modules` 声明——安装为 `sdk/default/cangjie/`，插件安装为 `plugins/Cangjie/`。
-编辑、补全、构建、格式化与检查都可用；**调试不可用**，因为华为没有提供 Linux 版
-`dap_server`。
-
-</ul>
-</details>
-
-### C/C++ 代码智能提示
+### C/C++
 
 C++ 插件从固定路径加载语言服务器：`/opt/devecostudio/tools/llvm/server/lsp/linux/clangd`。
-包会在该位置放一个包装脚本转发到 SDK 自带的 clangd，同时剥掉 Huawei 私有的两个参数
-（原生 clangd 不认识它们）。插件随后会对这个文件执行 `chmod`，因此它必须属于运行 IDE 的用户——
-安装钩子会把它交给安装用户，否则 IDE 会报 `clangd setExecutable failed` 并关闭 C/C++ 支持。
+本项目在此位置放置包装脚本，转发到 SDK 自带的 clangd，剥离 Huawei 的私有参数，并通过补丁绕过插件试图执行的 `chmod` 命令。
 
-tarball 没有安装钩子；多用户机器上也只有钩子选中的那个用户能用。遇到这种情况，
-以运行 IDE 的用户执行一次：
-
-    sudo chown "$USER": /opt/devecostudio/tools/llvm/server/lsp/linux/clangd
-
-## 这是如何实现的？
+## 实现原理与疑难解答
 
 PKGBUILD 解压 Mac DMG，取出平台无关的部分，然后用 IntelliJ IDEA 的 Linux 对应组件替换 macOS 专属部分（启动器、JBR、原生库）。vmoptions 和 product-info.json 会在构建时动态转换，让 IDE 知道自己运行在 Linux 上。
 
@@ -307,31 +289,23 @@ PKGBUILD 解压 Mac DMG，取出平台无关的部分，然后用 IntelliJ IDEA 
 
 ### 模拟器
 
-有三个与模拟器相关的问题值得说明。
-
-其一，华为的代码只区分 Mac 与非 Mac，而非 Mac 分支硬编码了 `Emulator.exe` 文件名。在 Linux 上这个文件不存在，导致 Device Manager 和调试不可用。本包通过符号链接修复：`tools/emulator/` 下的 `Emulator.exe -> Emulator`。
-
-其二，Device Manager 里可以列出云端系统镜像——IDE 被改为向华为服务端上报 `osType` 为 `windows`，华为自己的 Linux CLI 模拟器也是这么做的。
-
-其三，模拟器的软件协议：IDE 直接启动模拟器二进制，如果协议从未被同意，它会静默等待输入 `y`。`Emulator` 包装器在首次使用时自动同意（当 `~/Library/Caches/Huawei/Emulator26.0/.emu_config` 不存在时，执行 `hemulator ...` 会运行 `-license accept` 并退出），因此当你在 IDE 中使用时协议已经就绪。如需退出自动同意，请清空该 `.emu_config` 文件。
+模拟器的软件协议：IDE 直接启动模拟器二进制，如果协议从未被同意，它会静默等待输入 `y`。`Emulator` 包装器在首次使用时自动同意，因此当你在 IDE 中使用时协议已经就绪。如需退出自动同意，请清空 `~/Library/Caches/Huawei/Emulator26.0/.emu_config`。
 
 ### Wayland
 
-IDE 大部分功能在 Wayland 下正常，但基于 CEF 的界面——项目结构对话框、Markdown 预览等——的 GPU 进程在 Wayland 下会崩溃（`eglCreateWindowSurface` 段错误）。启动器 wrapper 默认强制 X11 后端来解决（`unset WAYLAND_DISPLAY`、`GDK_BACKEND=x11`），让所有 CEF 页面通过 XWayland 正常渲染。
+在 Wayland 下，CEF 的 GPU 进程会崩溃（`eglCreateWindowSurface` 段错误）。启动器 wrapper 默认强制 X11 后端以解决此问题。
 
-如果你更想原生运行在 Wayland 下，可以在启动前设置 `DEVECO_DISABLE_X11_WORKAROUND=1`——但 CEF 页面会空白或异常。
+如需覆盖，请设置 `DEVECO_DISABLE_X11_WORKAROUND=1`，但 CEF 页面会空白或异常。
 
-启动器默认还启用了 JCEF 的 headless + 子进程渲染（相当于注册表中的 `ide.browser.jcef.headless.enabled` 和 `ide.browser.jcef.out-of-process.enabled`），可解决特定环境下 CEF 页面空白的问题。如需关闭，启动前设置 `DEVECO_DISABLE_JCEF_HEADLESS=1`。
+启动器还默认启用了 JCEF 的 headless 与 子进程渲染功能以解决特定环境下 CEF 页面空白的问题。
+
+如需关闭，请设置 `DEVECO_DISABLE_JCEF_HEADLESS=1`。
 
 ### 软件渲染（LLVMpipe）
 
-当厂商 DRM 驱动加载失败时（ARM 开发板常见：Mesa 报 `failed to load driver: sunxi-drm`，
-`glxinfo -B` 显示 `Accelerated: no`），Mesa 会回退到 CPU 光栅化。在这条回退路径上，
-GL 只画得出第一帧，之后每次重绘都会把窗口清成黑色——鼠标在按钮上悬停一下，窗口就没了。
+当厂商 DRM 驱动加载失败时，Mesa 会回退到 CPU 光栅化。
 
-当 `glxinfo -B` 报 `Accelerated: no`（没有 `glxinfo` 时则以 `/dev/dri/renderD*` 是否存在判断）
-时，启动器会附加 `-Dskiko.renderApi=SOFTWARE -Dsun.java2d.opengl=false`，
-让 Compose 与 Java2D 绕开这条坏掉的路径。也可以强制指定：
+为解决此问题，启动器会在该情况发生时切换为软件渲染。如需覆盖：
 
     DEVECO_RENDER_MODE=software devecostudio   # 始终软件渲染
     DEVECO_RENDER_MODE=gl devecostudio         # 即便检测为软件渲染也保留 GL
@@ -360,19 +334,19 @@ XWayland 不会向 JVM 报告 per-monitor 缩放（它报告 1.0），因此在 
 <summary><b>条款、分发与内置组件许可</b></summary>
 <br><table><thead><tr><td>
 
-DevEco Studio 是华为的商业产品。使用前即表示你同意《华为 DevEco Studio 用户协议》（见 LICENSE.huawei）。几个值得注意的条款：
+DevEco Studio 是华为的商业产品。使用前即表示你同意《华为 DevEco Studio 用户协议》（见 LICENSE.huawei）。在此文档落笔时：
 
-- **第 1.6 条** 授予"有限的、非排他的、免费的、不可转让的、不可再许可的、可撤销的"许可，仅用于开发可在 OpenHarmony 兼容设备和/或 HarmonyOS 上运行的应用。
-- **第 1.7(f) 条** 禁止复制或修改本服务，或将本服务的任何部分与其他程序合并。
-- **第 1.7(h) 条** 禁止反向工程、反编译或创作衍生作品。
-- **第 1.7(i) 条** 禁止分发、出售或转让本服务。
+- 该协议授予"有限的、非排他的、免费的、不可转让的、不可再许可的、可撤销的"许可，仅用于开发可在 OpenHarmony 兼容设备和/或 HarmonyOS 上运行的应用。
+- 该协议禁止复制或修改本服务，或将本服务的任何部分与其他程序合并。
+- 该协议禁止反向工程、反编译或创作衍生作品。
+- 该协议禁止分发、出售或转让本服务。
 
-本项目从 Mac DMG 提取平台无关文件，并与来自 IntelliJ IDEA 的 Linux 原生组件（启动器、JBR、原生库）重新组合。Java 字节码和资源未被修改，但配置文件被转换。这可能构成第 1.7(f) 和 1.7(h) 条下的"修改"和"合并"。
+本项目从 Mac DMG 提取平台无关文件，并与来自 IntelliJ IDEA 的 Linux 原生组件（启动器、JBR、原生库）重新组合。Java 字节码和资源未被修改，但配置文件被转换。这可能构成所述"修改"和"合并"。
 
-这在实际中意味着：
+请留意：
 - 构建此包供个人使用是作者的做法，本项目存在的意义就是记录这一过程。
 - 将构建结果分发给他人很可能不符合华为的条款。
-- 如有法律方面的顾虑，请查阅华为官方许可 https://developer.huawei.com/consumer/cn/deveco-studio/ 并咨询你自己的法律顾问。
+- 如有法律方面的顾虑，请查阅华为官方许可 https://developer.huawei.com/consumer/cn/deveco-studio/ 并咨询法律顾问。
 
 ### 打包脚本的许可
 

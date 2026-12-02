@@ -441,17 +441,22 @@ upstream clangd rejects outright. `--compile-commands-dir=`,
 options and are passed through untouched; header resolution works from the
 `compile_commands.json` the IDE writes during sync.
 
-Before launching, the plugin calls `File#setExecutable(true)` on that path.
-Java implements it as a `chmod`, which fails on a root-owned file even when it
-is already executable, and the plugin then disables C/C++ support with
-`clangd setExecutable failed`. The package therefore ships
-`bin/clangd-chown.sh`, called from both install hooks (pacman's
-`devecostudio.install`, nfpm's `scripts/postinstall.sh`); it gives the file to
-`SUDO_USER`, else to the first logged-in user, and does nothing when no user
-exists (image builds). It is a no-op when the file is absent, so the same
-script is safe as a removal hook.
+Before that, `getClangdFile()` runs
 
-The tarball has no hooks: there the user has to run the chown once (README).
+    boolean ok = new File(getClangdPath()).setExecutable(true);
+    if (!ok) { LOGGER.info("clangd setExecutable failed"); ... return empty; }
+
+— before it even checks the file exists. `java.io.File.setExecutable` is a
+plain `chmod` (it does not notice the file is already `0755`), and `chmod` by a
+non-owner always fails with `EPERM`, so every non-root user got the
+notification and no C/C++ support. `scripts/patch-cpp-lsp.py` turns the
+`ifne` guarding that failure branch into a `goto` (both two bytes, the branch
+offset stays as it was), which makes the log/notification/`Optional.empty()`
+path dead code. It locates the branch by byte pattern and exits non-zero when
+the shape is not the one expected, so a changed plugin fails the build instead
+of silently shipping an unpatched one; the PKGBUILD calls it from `package()`,
+which means the distro-agnostic tarball is fixed as well and no install hook or
+ownership change is involved.
 
 ### Permissions and executability
 
@@ -858,6 +863,11 @@ are the single source of truth — the PKGBUILD references them via
 - `scripts/patch-previewer.py` — build-time patcher for hvigor's local
   unit-test driver (fail fast instead of hanging); **not** shipped inside
   the package, it runs from `package()`
+- `scripts/clangd-lsp-wrapper` — the C/C++ language-server shim installed at
+  `tools/llvm/server/lsp/linux/clangd`
+- `scripts/patch-cpp-lsp.py` — build-time patcher that drops the cpp-lsp
+  plugin's `setExecutable` gate; **not** shipped inside the package, it runs
+  from `package()`
 - `scripts/emulator-wrapper-patch.sh` — the license auto-accept block
   `sed`-inserted into the Emulator wrapper
 - `scripts/python3-wrapper` — the pip `--no-deps`/`--no-index` stripping
@@ -976,10 +986,12 @@ only download what they need; each is ~3–4 GB:
    Also confirm the four patch patterns still match — hvigor
    `validate-util.js`, hvigor `hmos-sdk-loader.js`, the
    `hos-project-mgmt-*.jar` byte sequence (via
-   `bin/patch-extra-sdk.sh`) and the previewer driver (via
-   `scripts/patch-previewer.py`). All of them warn rather than fail, so
-   read the build output: a silent "pattern not found" means the older-SDK
-   or fail-fast behaviour is gone.
+   `bin/patch-extra-sdk.sh`), the previewer driver (via
+   `scripts/patch-previewer.py`) and the cpp-lsp `setExecutable` branch (via
+   `scripts/patch-cpp-lsp.py`). The first two warn rather than fail, so read
+   the build output: a silent "pattern not found" means the older-SDK or
+   fail-fast behaviour is gone. The last two fail the build, because a
+   silently unpatched plugin is worse than a failed build.
 4. `makepkg -f`, install, and run the test checklist below.
 
 ### Test checklist (after build)
