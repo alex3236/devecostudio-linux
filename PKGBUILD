@@ -23,7 +23,7 @@
 
 pkgname=devecostudio
 pkgdesc='Huawei DevEco Studio repackaged for Arch Linux'
-pkgver=26.0.0.865
+pkgver=26.0.1.450
 _ideaver=2026.1.1
 _cpythonver=3.12.10
 _cpythonrel=20250409
