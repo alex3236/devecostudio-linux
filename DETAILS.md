@@ -352,6 +352,28 @@ replaced per-directory: `lib/native/linux-x86_64`, `lib/pty4j/linux`,
 Linux version). A mac-style `jbr/Contents/Home/bin` symlink exists because
 some Huawei plugins hardcode that path.
 
+### Desktop integration (`StartupWMClass`) and `jbr/Contents/Home/bin`
+
+IntelliJ's launcher registers the window class as `jetbrains-` + the product
+name, which for DevEco Studio is `jetbrains-deveco-studio`. The desktop entry
+has to carry that exact string in `StartupWMClass`, otherwise the window is
+not matched to its launcher tile: no icon, a second taskbar entry, and the
+"starting" indicator never goes away. `StartupNotify=true` only works once
+that match is in place. The `startupWmClass` key the build writes into
+`product-info.json` is ignored by the Linux launcher and is not what the
+window manager sees; the desktop entry is the one that matters. If Huawei
+ever renames the product, both this and the desktop entry have to follow.
+
+`jbr/Contents/Home/bin` exists because some Huawei plugins build the
+*macOS-style* JDK path unconditionally on Linux as well:
+`AutoGenerateKeyCSRUtil.getToolPath()` uses `isMac || isLinux` and then
+requires `keytool` inside `<IDE home>/jbr/Contents/Home/bin`; automatic signing
+otherwise fails with "No available JDK is found." / "生成私钥时发生错误。".
+The directory is populated with **per-file** symlinks back to `jbr/bin/*`, not
+one symlink for the directory: a directory symlink round-tripped through the
+deb came out as an empty real directory on installed systems, and `ln -sf`
+into an existing directory silently creates `bin/bin` instead of replacing it.
+
 ### JCEF / CEF UI under Wayland
 
 CEF-based UI (project structure dialog, markdown preview) crashes its GPU

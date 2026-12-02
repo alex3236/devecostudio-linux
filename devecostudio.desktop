@@ -6,4 +6,5 @@ Icon=/opt/devecostudio/bin/devecostudio.svg
 Terminal=false
 Type=Application
 Categories=Development;IDE;
-StartupWMClass=deveco-studio
+StartupNotify=true
+StartupWMClass=jetbrains-deveco-studio

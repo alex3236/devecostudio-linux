@@ -131,7 +131,7 @@ sha256sums=(
   "${MAC_ZIP_SHA256:-SKIP}"
   "${CLI_ZIP_SHA256:-SKIP}"
   "$_sha_idea"
-  'b530705424c7fdd61c3eaa477d6c79643e5d9d0cf7ecadc8f6e96559b7c6dc2d'
+  '4d0817365b232d6623973d6567beb4430f984606cad43dcc3d231a33984cddd5'
   "$_sha_python"
 )
 
@@ -398,9 +398,20 @@ package() {
   mkdir -p "$pkgdir/usr/bin"
   ln -sf /opt/devecostudio/sdk/default/openharmony/toolchains/hdc "$pkgdir/usr/bin/hdc"
 
-  # ── Sign path fix (some Huawei plugins expect macOS-style path) ──
-  mkdir -p "$_pkg/jbr/Contents/Home"
-  ln -sf ../../bin "$_pkg/jbr/Contents/Home/bin"
+  # ── Sign path fix (some Huawei plugins expect the macOS-style JDK path) ──
+  # AutoGenerateKeyCSRUtil.getToolPath() uses `isMac || isLinux` and builds
+  # <IDE home>/jbr/Contents/Home/bin, then requires keytool inside it (the CSR
+  # step resolves java there too). Automatic signing fails with "No available
+  # JDK is found." / "生成私钥时发生错误。" when that path is not a populated
+  # JDK bin directory. Per-file symlinks, not one link for the directory: a
+  # directory symlink round-tripped through the deb came out as an empty real
+  # directory, and `ln -sf` into an existing directory silently creates
+  # bin/bin instead of replacing it.
+  rm -rf "$_pkg/jbr/Contents"
+  mkdir -p "$_pkg/jbr/Contents/Home/bin"
+  for _jbt in "$_pkg/jbr/bin/"*; do
+    [[ -f "$_jbt" ]] && ln -s "../../../bin/$(basename "$_jbt")" "$_pkg/jbr/Contents/Home/bin/$(basename "$_jbt")"
+  done
 
   # ── Wrapper script ──
   cat "$startdir/scripts/devecostudio.sh" > "$_pkg/bin/devecostudio.sh"
@@ -412,7 +423,7 @@ package() {
     --arg launcher "bin/devecostudio" \
     --arg java "jbr/bin/java" \
     --arg vmopts "bin/devecostudio64-lin.vmoptions" \
-    --arg wmclass "deveco-studio" \
+    --arg wmclass "jetbrains-deveco-studio" \
     --arg svg "bin/devecostudio.svg" \
     '.svgIconPath = $svg |
      .launch[0].os = $os |
