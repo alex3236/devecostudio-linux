@@ -31,11 +31,19 @@ Always check `PKGBUILD` yourself before using.
 
 First, download two files from Huawei's website:
 
-1. **DevEco Studio ${pkgver} for Mac**
-2. **Command Line Tools for Linux (x86_64) ${pkgver}**
+1. **DevEco Studio ${pkgver} for Mac** — either the Intel or the ARM build; only
+   its platform-independent files are used.
+2. **Command Line Tools for Linux**, matching the architecture you are building
+   for: `x86_64` → *Linux (x64)*, `aarch64` → *Linux (ARM64)*.
 
-Place both `.zip` files next to the PKGBUILD, **renamed** to `devecostudio-mac.zip` and
-`commandline-tools-linux-x64.zip`.
+Place both `.zip` files next to the PKGBUILD, **renamed** to `devecostudio-mac.zip`
+and `commandline-tools-linux-x64.zip` (or `commandline-tools-linux-arm64.zip`).
+`build.sh` also accepts Huawei's original versioned filenames; makepkg needs the
+rename.
+
+Both `x86_64` and `aarch64` are packaged. The build is not a cross build: the
+JBR, launcher, native libraries, node, the emulator and the SDK host toolchains
+all come from target-architecture archives, so the build host has to match.
 
     # Clone the repo
     git clone https://github.com/alex3236/devecostudio-linux.git
@@ -52,6 +60,9 @@ What to do next depends on your distro:
 <br><ul>
 
     makepkg -si
+
+makepkg reads `CARCH` from the host, so on Arch Linux ARM this builds the
+aarch64 package and everywhere else the x86_64 one.
 
 The two Huawei zips are not checksum-verified (`SKIP` in `sha256sums`): their
 download URLs are signed and short-lived, and Huawei republishes the same
@@ -86,6 +97,10 @@ Then:
     # Example: build the tarball and an rpm package
     ./build.sh --rpm
 
+    # The target architecture defaults to the host; --arch=aarch64 is refused
+    # on an x86_64 machine (every native file comes from target-arch archives)
+    ./build.sh --arch=aarch64
+
 Note: the two Huawei zips are not checksum-verified at all; IDEA and CPython
 are, from the PKGBUILD's `sha256sums`.
 
@@ -105,18 +120,20 @@ The same build can be run in GitHub Actions:
 1. **Fork** this repository.
 2. Open the **Actions** tab, select **Build DevEco Studio PKGBUILD** and click **Run workflow**.
 3. Optionally, "Use workflow from" a tagged release.
-4. Fill in the two download URLs:
-   - `mac_zip_url` — URL of the Mac zip
-   - `cli_zip_url` — URL of the Linux Command Line Tools zip
-5. Optionally override `pkgver` (leave empty to keep the value in `PKGBUILD`).
-6. Choose which artifacts to build — unchecking one shortens the run, and
+4. Pick `target_arch` — `x86_64` (default) or `aarch64`.
+5. Fill in the two download URLs:
+   - `mac_zip_url` — URL of the Mac zip (Intel or ARM, either works)
+   - `cli_zip_url` — URL of the Command Line Tools zip for `target_arch`
+6. Optionally override `pkgver` (leave empty to keep the value in `PKGBUILD`).
+7. Choose which artifacts to build — unchecking one shortens the run, and
    `.rpm` in particular adds the 16 GB swapfile and the slowest step:
    - `make_arch`, `make_deb`, `make_rpm`, `make_tarball` (all on by default)
-7. When the run finishes, download the artifact matching your platform:
-   - `devecostudio-arch` — Arch package
-   - `devecostudio-deb` — Debian/Ubuntu package
-   - `devecostudio-rpm` — Fedora/RHEL package
-   - `devecostudio-tarball` — for any other distro
+8. When the run finishes, download the artifacts for your architecture:
+   - `devecostudio-arch-<arch>` — Arch package (x86_64 only: the aarch64 job
+     runs on GitHub's ARM runner, which has no makepkg)
+   - `devecostudio-deb-<arch>` — Debian/Ubuntu package
+   - `devecostudio-rpm-<arch>` — Fedora/RHEL package
+   - `devecostudio-tarball-<arch>` — for any other distro
 
 A GitHub account can use Actions for free on public repositories.
 
@@ -144,7 +161,7 @@ works on any Linux.
 
 Extract the tarball and set up the launcher manually:
 
-    sudo tar -xzf devecostudio-<ver>-linux-x86_64.tar.gz -C /opt
+    sudo tar -xzf devecostudio-<ver>-linux-<arch>.tar.gz -C /opt
     sudo ln -s /opt/devecostudio/bin/devecostudio.sh /usr/local/bin/devecostudio
     sudo desktop-file-install /opt/devecostudio.desktop
 

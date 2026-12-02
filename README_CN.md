@@ -31,11 +31,16 @@
 
 首先，从华为官网下载两个文件：
 
-1. **DevEco Studio ${pkgver} for Mac**
-2. **Command Line Tools for Linux (x86_64) ${pkgver}**
+1. **DevEco Studio ${pkgver} for Mac** — Intel 版或 ARM 版均可；只取其中的跨平台文件。
+2. **Command Line Tools for Linux**，与目标架构一致：`x86_64` → *Linux (x64)*，
+   `aarch64` → *Linux (ARM64)*。
 
 将两个 `.zip` 放在 PKGBUILD 旁边，并**重命名**为 `devecostudio-mac.zip` 和
-`commandline-tools-linux-x64.zip`。
+`commandline-tools-linux-x64.zip`（或 `commandline-tools-linux-arm64.zip`）。
+`build.sh` 也接受华为原始的带版本号文件名；makepkg 则需要这个固定名字。
+
+`x86_64` 与 `aarch64` 都支持打包。这不是交叉构建：JBR、启动器、native 库、
+node、模拟器以及 SDK 的宿主工具链都来自目标架构的压缩包，所以构建机器必须与目标架构一致。
 
     # 克隆仓库
     git clone https://github.com/alex3236/devecostudio-linux.git
@@ -52,6 +57,8 @@
 <br><ul>
 
     makepkg -si
+
+makepkg 按宿主架构取 `CARCH`：在 Arch Linux ARM 上构建 aarch64 包，在其他机器上构建 x86_64 包。
 
 两个华为 zip 不做校验（`sha256sums` 里为 `SKIP`）：它们的下载链接带签名且短期有效，华为也会用不同的文件内容重发同一版本。IDEA 与 CPython 会校验；若这两项报不符，用下列命令更新：
 
@@ -83,6 +90,10 @@
     # 例：构建 tarball 和 rpm 包
     ./build.sh --rpm
 
+    # 目标架构默认取宿主；在 x86_64 机器上指定 --arch=aarch64 会被拒绝
+    # （所有 native 文件都来自目标架构的压缩包）
+    ./build.sh --arch=aarch64
+
 注意：两个华为 zip 完全不校验；IDEA 和 CPython 按 PKGBUILD 的 `sha256sums` 校验。
 
 </ul>
@@ -101,17 +112,18 @@
 1. **Fork** 此仓库。
 2. 打开 **Actions** 标签页，选择 **Build DevEco Studio PKGBUILD** 并点击 **Run workflow**。
 3. 可选："Use workflow from" 选择某个已发布的 tag。
-4. 填写两个下载 URL：
-   - `mac_zip_url` — Mac zip 的 URL
-   - `cli_zip_url` — Linux Command Line Tools zip 的 URL
-5. 可选地覆盖 `pkgver`（留空则使用 `PKGBUILD` 中的值）。
-6. 选择要构建的工件——取消勾选可缩短耗时，其中 `.rpm` 还会额外占用 16 GB 的 swapfile，是最慢的一步：
+4. 选择 `target_arch`（`x86_64` 或 `aarch64`，默认 `x86_64`）。
+5. 填写两个下载 URL：
+   - `mac_zip_url` — Mac zip 的 URL（Intel 或 ARM 均可）
+   - `cli_zip_url` — 与 `target_arch` 对应的 Command Line Tools zip
+6. 可选地覆盖 `pkgver`（留空则使用 `PKGBUILD` 中的值）。
+7. 选择要构建的工件——取消勾选可缩短耗时，其中 `.rpm` 还会额外占用 16 GB 的 swapfile，是最慢的一步：
    - `make_arch`、`make_deb`、`make_rpm`、`make_tarball`（默认全选）
-7. 运行结束后，从运行页面下载对应平台的 artifact：
-   - `devecostudio-arch` — Arch 包
-   - `devecostudio-deb` — Debian/Ubuntu 包
-   - `devecostudio-rpm` — Fedora/RHEL 包
-   - `devecostudio-tarball` — 任何其他发行版
+8. 运行结束后，从运行页面下载对应架构的 artifact：
+   - `devecostudio-arch-<架构>` — Arch 包（仅 x86_64：aarch64 任务跑在 GitHub 的 ARM runner 上，那里没有 makepkg）
+   - `devecostudio-deb-<架构>` — Debian/Ubuntu 包
+   - `devecostudio-rpm-<架构>` — Fedora/RHEL 包
+   - `devecostudio-tarball-<架构>` — 任何其他发行版
 
 GitHub 账户在公共仓库上可以免费使用 Actions。
 
@@ -139,7 +151,7 @@ tarball 适用于任何 Linux。
 
 解压 tarball 并手动设置启动器：
 
-    sudo tar -xzf devecostudio-<版本>-linux-x86_64.tar.gz -C /opt
+    sudo tar -xzf devecostudio-<版本>-linux-<架构>.tar.gz -C /opt
     sudo ln -s /opt/devecostudio/bin/devecostudio.sh /usr/local/bin/devecostudio
     sudo desktop-file-install /opt/devecostudio.desktop
 

@@ -3,16 +3,20 @@ name: Build DevEco Studio PKGBUILD
 on:
   workflow_dispatch:
     inputs:
+      target_arch:
+        description: Target architecture (aarch64 builds on the ARM runner and produces no Arch package)
+        type: choice
+        required: true
+        default: x86_64
+        options:
+          - x86_64
+          - aarch64
       mac_zip_url:
-        description: URL to the Mac zip (devecostudio-mac-<ver>.zip)
+        description: URL to the Mac zip (devecostudio-mac-<ver>.zip, x64 or ARM)
         required: true
       cli_zip_url:
-        description: URL to commandline-tools-linux-x64-<ver>.zip
+        description: URL to the commandline-tools-linux-(x64|arm64)-<ver>.zip matching target_arch
         required: true
-      pkgver:
-        description: 'Override pkgver (e.g. 6.1.1.280). Leave empty to use the value in PKGBUILD.'
-        required: false
-        default: ''
       make_arch:
         description: 'Build the Arch package (.pkg.tar.zst)'
         type: boolean
@@ -29,16 +33,24 @@ on:
         description: 'Build the distro-agnostic tarball'
         type: boolean
         default: true
+      pkgver:
+        description: 'Override pkgver (e.g. 6.1.1.280). Leave empty to use the value in PKGBUILD.'
+        required: false
+        default: ''
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # aarch64 runs on GitHub's ARM runner: nothing here is cross-built (the
+    # JBR, launcher, node, Emulator and SDK toolchains are target-arch
+    # binaries), and makepkg is not needed — build.sh runs the PKGBUILD.
+    runs-on: ${{ inputs.target_arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
 
-    # No `container:` block: the non-privileged container cannot swapon
-    # (rpm packaging peaks at ~16 GB RSS), and the runner's own swap is
-    # only 3 GB. Instead run on the host, add swap with sudo, and do the
-    # actual build inside `docker run archlinux:base-devel` — the
-    # container inherits the host's memory + swap.
+    # No `container:` block for the x86_64 job: the non-privileged container
+    # cannot swapon (rpm packaging peaks at ~16 GB RSS), and the runner's own
+    # swap is only 3 GB. Instead run on the host, add swap with sudo, and do
+    # the actual build inside `docker run archlinux:base-devel` — the
+    # container inherits the host's memory + swap. The swapfile helps the
+    # aarch64 job for the same reason (nfpm runs on the host there).
 
     steps:
       - name: Checkout repository
@@ -69,17 +81,27 @@ jobs:
       - name: Download source archives
         working-directory: devecostudio
         run: |
+          # Huawei's filename stem for the chosen architecture; everything
+          # else arch-specific (URLs, checksums, native lib directories, the
+          # deb/rpm arch spellings) comes from the PKGBUILD's CARCH case block.
+          if [[ "${{ inputs.target_arch }}" == 'aarch64' ]]; then
+            cli_arch=arm64
+          else
+            cli_arch=x64
+          fi
+
           curl -fL \
             -o devecostudio-mac.zip \
             "${{ inputs.mac_zip_url }}" &
 
           curl -fL \
-            -o commandline-tools-linux-x64.zip \
+            -o "commandline-tools-linux-${cli_arch}.zip" \
             "${{ inputs.cli_zip_url }}" &
 
           wait
 
-      - name: Build and package inside archlinux container
+      - name: Build and package inside archlinux container (x86_64)
+        if: inputs.target_arch == 'x86_64'
         env:
           MAKE_ARCH: ${{ inputs.make_arch }}
           MAKE_DEB: ${{ inputs.make_deb }}
@@ -91,7 +113,7 @@ jobs:
           docker run --rm -e MAKE_ARCH -e MAKE_DEB -e MAKE_RPM -e MAKE_TARBALL \
             -v "$GITHUB_WORKSPACE":/work -w /work \
             archlinux:base-devel bash -c '
-            set -e
+            set -eo pipefail
             echo "=== free -h (inside container) ==="
             free -h
             pacman -Syu --noconfirm
@@ -99,6 +121,21 @@ jobs:
             useradd -m builder
             echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
             chown -R builder:builder /work
+            if [[ $MAKE_DEB == true || $MAKE_RPM == true ]]; then
+              # nfpm is not in the Arch repos; fetch the static binary from
+              # the GitHub release (pinned version; update deliberately).
+              # Fetched *before* makepkg and into a file rather than piped into
+              # tar: a release-asset 504 is transient, but after the 20-minute
+              # build it discarded everything for nothing — here it fails within
+              # seconds. A pipe also hid the curl error inside the empty-input
+              # gzip error of the downstream tar (run 42470688729).
+              curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+                --connect-timeout 15 \
+                -o /tmp/nfpm.tar.gz \
+                https://github.com/goreleaser/nfpm/releases/download/v2.47.0/nfpm_2.47.0_Linux_x86_64.tar.gz
+              tar xzf /tmp/nfpm.tar.gz -C /usr/local/bin nfpm
+              nfpm --version | grep GitVersion
+            fi
             # A run that skips the Arch package only needs the staging tree
             # the other formats are made from, so --noarchive saves the zstd
             # step. No -c either way: --clean removes pkg/.
@@ -108,13 +145,6 @@ jobs:
               cd /work/devecostudio
               makepkg ${makepkg_args[*]}
             "
-            if [[ $MAKE_DEB == true || $MAKE_RPM == true ]]; then
-              # nfpm is not in the Arch repos; fetch the static binary from
-              # the GitHub release (pinned version; update deliberately).
-              curl -fL https://github.com/goreleaser/nfpm/releases/download/v2.47.0/nfpm_2.47.0_Linux_x86_64.tar.gz \
-                | tar xz -C /usr/local/bin nfpm
-              nfpm --version | grep -m1 GitVersion
-            fi
             cd /work/devecostudio
             if [[ -d pkg/devecostudio ]]; then
               # --stage packages the existing makepkg tree; --deb/--rpm add
@@ -129,11 +159,51 @@ jobs:
             fi
           '
 
+      - name: Install build dependencies (aarch64)
+        if: inputs.target_arch == 'aarch64'
+        run: |
+          # Same tool set the Arch container provides: jq, a system python3
+          # (the PKGBUILD's exec-bit scan and the patchers), 7z for the DMG,
+          # bsdtar/unzip for the SDK zips (7z drops its symlink chains),
+          # strip, envsubst for nfpm.yaml, and unzip as bsdtar's fallback.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            jq python3 p7zip-full libarchive-tools unzip binutils gettext-base patchelf
+
+      - name: Build and package with build.sh (aarch64)
+        if: inputs.target_arch == 'aarch64'
+        env:
+          MAKE_DEB: ${{ inputs.make_deb }}
+          MAKE_RPM: ${{ inputs.make_rpm }}
+          MAKE_TARBALL: ${{ inputs.make_tarball }}
+        run: |
+          cd devecostudio
+          args=(--arch=aarch64)
+          if [[ $MAKE_DEB == true || $MAKE_RPM == true ]]; then
+            # nfpm is not packaged for Ubuntu either; static binary, pinned.
+            # Into a file, not piped into tar, and with retries: a release-asset
+            # 504 should be visible as a curl error instead of tar's
+            # "unexpected end of file" (see the x86_64 step above).
+            curl -fL --retry 5 --retry-all-errors --retry-delay 5 \
+              --connect-timeout 15 \
+              -o /tmp/nfpm.tar.gz \
+              https://github.com/goreleaser/nfpm/releases/download/v2.47.0/nfpm_2.47.0_Linux_arm64.tar.gz
+            tar xzf /tmp/nfpm.tar.gz -C /tmp nfpm
+            sudo mv /tmp/nfpm /usr/local/bin/nfpm
+            nfpm --version | grep GitVersion
+            if [[ $MAKE_DEB == true ]]; then args+=(--deb); fi
+            if [[ $MAKE_RPM == true ]]; then args+=(--rpm); fi
+          fi
+          if [[ $MAKE_TARBALL != true ]]; then args+=(--no-tarball); fi
+          # No makepkg here: build.sh runs the PKGBUILD's prepare()/package()
+          # itself and then emits the selected formats.
+          ./build.sh "${args[@]}"
+
       - name: Upload Arch package
-        if: inputs.make_arch
+        if: inputs.make_arch && inputs.target_arch == 'x86_64'
         uses: actions/upload-artifact@v4
         with:
-          name: devecostudio-arch
+          name: devecostudio-arch-${{ inputs.target_arch }}
           path: devecostudio/*.pkg.tar.zst
           if-no-files-found: warn
 
@@ -141,7 +211,7 @@ jobs:
         if: inputs.make_deb
         uses: actions/upload-artifact@v4
         with:
-          name: devecostudio-deb
+          name: devecostudio-deb-${{ inputs.target_arch }}
           path: devecostudio/devecostudio_*.deb
           if-no-files-found: warn
 
@@ -149,14 +219,14 @@ jobs:
         if: inputs.make_rpm
         uses: actions/upload-artifact@v4
         with:
-          name: devecostudio-rpm
-          path: devecostudio/devecostudio-*.x86_64.rpm
+          name: devecostudio-rpm-${{ inputs.target_arch }}
+          path: devecostudio/devecostudio-*.rpm
           if-no-files-found: warn
 
       - name: Upload tarball
         if: inputs.make_tarball
         uses: actions/upload-artifact@v4
         with:
-          name: devecostudio-tarball
-          path: devecostudio/devecostudio-*-linux-x86_64.tar.gz
+          name: devecostudio-tarball-${{ inputs.target_arch }}
+          path: devecostudio/devecostudio-*.tar.gz
           if-no-files-found: warn

@@ -10,8 +10,8 @@ view; this is the developer-facing view.
 | Source | What it provides | Why |
 |---|---|---|
 | **Mac DMG** (`devecostudio-mac.zip`) | `lib/*.jar`, `plugins/`, `modules/`, `license/`, `build.txt`, `bin/devecostudio.svg`, `bin/idea.properties`, `bin/devecostudio.vmoptions`, `Resources/product-info.json`, `tools/UxTestService` | Huawei ships DevEco Studio for Windows, macOS, and Linux. The Windows installer is an `.exe` that is painful to extract and lags in version; the Mac DMG extracts trivially with `7z x` and all of these files are platform-independent (Java bytecode, resources, templates). |
-| **JetBrains IDEA tarball** (`idea-${_ideaver}.tar.gz`) | `jbr/`, `bin/idea` launcher, `bin/fsnotifier`, `lib/native/linux-x86_64/`, `lib/pty4j/linux/`, `lib/jna/amd64/`, `lib/skiko-awt-runtime-all/` | The macOS-specific bits (JBR, launcher, native `.so`s) are replaced with Linux ones. DevEco pins a specific IDEA baseline — see "Upstream baseline" below. |
-| **Command Line Tools for Linux** (`commandline-tools-linux-x64.zip`) | `sdk/`, `tool/node/`, `hvigor/`, `ohpm/`, `hstack/`, `codelinter/`, `emulator/`, `arktsdoc/`, `bin/` wrappers | The CLI zip already contains Linux-native versions of every tool, and its SDK is the one the IDE needs. |
+| **JetBrains IDEA tarball** (`idea-${_ideaver}.tar.gz`, `idea-${_ideaver}-aarch64.tar.gz`) | `jbr/`, `bin/idea` launcher, `bin/fsnotifier`, `lib/native/<linux-arch>/`, `lib/pty4j/linux/`, `lib/jna/<arch>/`, `lib/skiko-awt-runtime-all/` | The macOS-specific bits (JBR, launcher, native `.so`s) are replaced with Linux ones. DevEco pins a specific IDEA baseline — see "Upstream baseline" below. |
+| **Command Line Tools for Linux** (`commandline-tools-linux-{x64,arm64}.zip`) | `sdk/`, `tool/node/`, `hvigor/`, `ohpm/`, `hstack/`, `codelinter/`, `emulator/`, `arktsdoc/`, `bin/` wrappers | The CLI zip already contains Linux-native versions of every tool, and its SDK is the one the IDE needs. |
 
 Everything from the Mac DMG that is not on the list above is either
 platform-native (and unusable on Linux) or duplicated by the CLI: `jbr`,
@@ -21,11 +21,41 @@ platform-native (and unusable on Linux) or duplicated by the CLI: `jbr`,
 
 The two Huawei zips are **user-supplied** (Huawei's download links are
 signed and expire), renamed to version-independent filenames
-(`devecostudio-mac.zip`, `commandline-tools-linux-x64.zip`). Only the IDEA
+(`devecostudio-mac.zip`, `commandline-tools-linux-{x64,arm64}.zip`). Only the IDEA
 tarball is auto-downloaded. The two Huawei zips are `'SKIP'` in `sha256sums`
 (signed, expiring links; Huawei also re-issues the same version with
 different bytes), so a new version only needs `pkgver`; the IDEA and CPython
 tarballs keep real sums.
+
+### Target architectures: x86_64 and aarch64
+
+Everything arch-specific lives in one `case "$CARCH"` block at the top of the
+PKGBUILD: the CLI zip stem (`x64`/`arm64`), the IDEA asset name, the native
+library directories (`lib/native/linux-<arch>`, `lib/jna/<arch>`), the
+deb/rpm architecture spellings, the `arch` field written into
+`product-info.json`, the CPython triple, and the two checksums. `makepkg`
+takes `CARCH` from the host; `build.sh` accepts `--arch=` and refuses a
+mismatch without `--force-cross`, because this is not a cross build.
+
+- **The Mac DMG is architecture-agnostic for our purposes.** Only
+  platform-independent files are taken from it, and its `lib/native/mac-*`,
+  `lib/jna/*` and `libskiko-macos-arm64.dylib` are dropped or replaced by the
+  IDEA copy anyway, so the Intel and the ARM Mac build both work for either
+  target. The pinned checksum is the one tested for that target.
+- **The IDEA archives are per architecture at the same build number**
+  (`idea-2026.1.3` and `idea-2026.1.3-aarch64` are both `IU-261.25134.95`).
+- **The arm64 CLI zip differs in three places that matter:** it carries no
+  Previewer binary (harmless — the Previewer cannot run on Linux at all, see
+  above, and the packaged fail-fast patch makes `hvigorw test` report that
+  either way), it lacks the empty `tools/codelinter/linter/result` directory
+  (the PKGBUILD creates it before the `chmod 777`), and its `Emulator` does
+  not link `libbz2` at all (the soname retarget is guarded and skips it).
+  `lib/pty4j/linux` carries an `aarch64/` subdirectory instead of `x86-64/`;
+  the whole tree is copied, so no change is needed.
+- **CI builds one architecture per run.** `aarch64` runs on GitHub's
+  `ubuntu-24.04-arm` runner through `build.sh`, which needs no makepkg — so
+  that job produces the tarball/deb/rpm but no Arch package. On Arch Linux
+  ARM, `makepkg -si` builds it locally.
 
 ## The magic, by area
 
