@@ -595,6 +595,42 @@ PKGBUILD's python replacement and the wrapper's venv workaround now target
 `plugins/app-analyzer/lib/python`. Everything else (the case-symlink bridge,
 the venv-name 3.12.10 fallback, the pip wrapper) is unchanged.
 
+### Cangjie plugin (仓颉): Linux build
+
+Huawei ships the plugin and its SDK for Windows and macOS only, and the plugin
+hardcodes Windows behaviour: `CangjieLspConfiguration` looks for
+`LSPServer.exe` (only `isMac()` strips the suffix), and the formatter, linter
+and test runner do the same for `cjfmt`, `cjlint`, `hle` and `llvm-profdata`.
+The plugin's jars, however, are host-independent — the mac and windows zips
+carry the same bytes — and only the nested `harmonyos-cangjie-sdk-*.zip` and
+`bin/dap_server-*` are per-platform. So a working Linux variant is reachable
+by assembling one.
+
+With `WITH_CANGJIE=true` (or `build.sh --with-cangjie`), `prepare()` takes the
+plugin from either zip, drops those per-platform bits, and substitutes Huawei's
+published Linux SDK (`cangjie-sdk-linux-x64-*.zip`), grafting in `api/modules`
+from the host bundle — the `*.cj.d` declarations exist there and not in the
+Linux zip, and they are target-side, so the copies are identical across hosts.
+It then verifies the result before packaging: both `cjc` and `LSPServer` must
+be ELF with the matching `e_machine`, and `cjc -v` has to run with the assembled
+`LD_LIBRARY_PATH`. `package()` installs it as `sdk/default/cangjie/` and
+`plugins/Cangjie/`, plus an empty `plugins/Cangjie/finish` marker:
+`CangjieSdkSync` only skips its own bundled-SDK install when that marker exists
+and the SDK is present, and without it every project sync tries to move the
+root-owned SDK directory away ("The Folder ... is opened by another program.").
+
+The `.exe` shim (`cjc.exe`, `LSPServer.exe`, …) is created **after** the
+`*.exe`/`*.dll` cleanup pass in `package()`. Created before it, the `*.exe`
+delete removes the links, and the loop leaves dangling `<name>.dll.exe`
+symlinks behind for any `.dll` in the tree.
+
+Constraints: x86_64 only (Huawei publishes no Linux aarch64 Cangjie SDK, and a
+request on aarch64 is skipped with a warning), the two zips are user-supplied
+and not checksummed, and `unzip` is used rather than `7z` because the SDK
+carries symlinks (`cjc-frontend`, `cjdb`) that 7z drops — the same issue #10
+problem as the extra-SDK installer. Debugging does not work: no Linux
+`dap_server` exists.
+
 ### arktsdoc (new in 26.0.0.821)
 
 An ArkTS documentation generator shipped in the CLI tools. `arktsdoc-deveco`

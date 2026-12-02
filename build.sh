@@ -9,7 +9,7 @@
 # from target-arch archives.
 #
 # Usage:
-#   ./build.sh [--arch=ARCH] [--deb] [--rpm] [--no-tarball] [--out DIR] [--clean]   full build
+#   ./build.sh [--arch=ARCH] [--with-cangjie] [--deb] [--rpm] [--no-tarball] [--out DIR] [--clean]   full build
 #   ./build.sh --stage=pkg/devecostudio [--deb] [--rpm]  package an
 #       existing staging tree (e.g. makepkg's pkg/) without rebuilding
 set -euo pipefail
@@ -19,7 +19,7 @@ usage() {
 Run the PKGBUILD directly then package it. Should works on any distro.
 
 Usage:
-  ./build.sh [--arch=ARCH] [--deb] [--rpm] [--out DIR] [--clean]
+  ./build.sh [--arch=ARCH] [--with-cangjie] [--deb] [--rpm] [--out DIR] [--clean]
   ./build.sh --stage=DIR [--arch=ARCH] [--deb] [--rpm] [--out DIR]
 
 Options:
@@ -32,6 +32,10 @@ Options:
                but `strip` cannot strip the target-arch binaries and the
                package only runs on the target architecture — for inspecting
                the packaging, not for release.
+  --with-cangjie
+               bundle the Linux Cangjie plugin + SDK (same as WITH_CANGJIE=true;
+               needs both Cangjie zips, see "Sources" below). Off by default;
+               x86_64 only — Huawei ships no Linux aarch64 Cangjie SDK.
   --deb        also build devecostudio_<ver>_<rel>_<deb_arch>.deb (needs nfpm)
   --rpm        also build devecostudio-<ver>-<rel>.<rpm_arch>.rpm (needs nfpm)
   --no-tarball skip the tarball (when only .deb/.rpm matter)
@@ -47,6 +51,9 @@ Sources:
   - devecostudio-mac*.zip                 Mac x64 or ARM, either works
   - commandline-tools-linux-x64*.zip      for --arch=x86_64
   - commandline-tools-linux-arm64*.zip    for --arch=aarch64
+  With --with-cangjie (x86_64 only), also:
+  - devecostudio-cangjie-plugin-{mac,windows}-*.zip
+  - cangjie-sdk-linux-x64-*.zip
 EOF
   exit 0
 }
@@ -56,6 +63,7 @@ want_deb=0
 want_rpm=0
 force_cross=0
 want_tarball=1
+want_cangjie=0
 outdir="."
 stage_dir=""
 _arch=""
@@ -64,6 +72,7 @@ for a in "$@"; do
     --deb) want_deb=1 ;;
     --rpm) want_rpm=1 ;;
     --no-tarball) want_tarball=0 ;;
+    --with-cangjie) want_cangjie=1 ;;
     --clean) _clean=1 ;;
     --force-cross) force_cross=1 ;;
     --arch=*) _arch="${a#--arch=}" ;;
@@ -74,6 +83,7 @@ for a in "$@"; do
     *) echo "unknown option: $a" >&2; exit 1 ;;
   esac
 done
+if [[ "$want_cangjie" == "1" ]]; then export WITH_CANGJIE=true; fi
 
 _msg()   { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 error()  { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }

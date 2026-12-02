@@ -257,6 +257,30 @@ IDE 运行需要捆绑的华为命令行工具，它们也可以独立在终端�
 
 本项目可以为 DevEco CLI 提供环境支持。设置 `DEVECO_CLI_STUDIO_PATH=/opt/devecostudio` 即可。
 
+<details>
+<summary><b>Cangjie（仓颉）插件——可选</b></summary>
+<br><ul>
+
+华为只为 Windows 与 macOS 提供仓颉插件及其 SDK，但插件的 jar 与宿主平台无关：
+只要备齐两个 zip，构建就会产出一个可用的 Linux 版本。把它们放在 PKGBUILD 同级目录
+（`devecostudio-mac.zip` 旁边）：
+
+- `devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip`
+- `cangjie-sdk-linux-x64-<ver>.zip`
+
+然后用 `WITH_CANGJIE=true`（PKGBUILD）或 `./build.sh --with-cangjie` 开启
+（CI 对应 `make_cangjie` 输入加两个 URL 输入）。默认关闭，且只支持 x86_64——
+在 aarch64 上即使开启也会跳过并给出警告（华为没有发布 Linux aarch64 版仓颉 SDK）。
+开启但缺 zip 时构建会报错并指出缺哪个文件。
+
+构建会拼出一个合并后的 SDK——华为发布的 Linux SDK 加上只有 mac/windows 包里才有的
+`api/modules` 声明——安装为 `sdk/default/cangjie/`，插件安装为 `plugins/Cangjie/`。
+编辑、补全、构建、格式化与检查都可用；**调试不可用**，因为华为没有提供 Linux 版
+`dap_server`。
+
+</ul>
+</details>
+
 ### C/C++ 代码智能提示
 
 C++ 插件从固定路径加载语言服务器：`/opt/devecostudio/tools/llvm/server/lsp/linux/clangd`。

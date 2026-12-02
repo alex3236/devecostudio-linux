@@ -17,6 +17,18 @@ on:
       cli_zip_url:
         description: URL to the commandline-tools-linux-(x64|arm64)-<ver>.zip matching target_arch
         required: true
+      cangjie_plugin_zip_url:
+        description: 'Optional: URL to devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip (needed when make_cangjie is on).'
+        required: false
+        default: ''
+      cangjie_sdk_zip_url:
+        description: 'Optional: URL to cangjie-sdk-linux-x64-<ver>.zip (needed when make_cangjie is on; Cangjie is x86_64 only).'
+        required: false
+        default: ''
+      make_cangjie:
+        description: 'Bundle the Cangjie plugin + SDK (needs both cangjie_*_zip_url inputs)'
+        type: boolean
+        default: false
       make_arch:
         description: 'Build the Arch package (.pkg.tar.zst)'
         type: boolean
@@ -78,6 +90,22 @@ jobs:
             echo "pkgver overridden to ${{ inputs.pkgver }}"
           fi
 
+      - name: Resolve the Cangjie bundle switch
+        working-directory: devecostudio
+        run: |
+          # x86_64 only: on aarch64 the request is ignored (Huawei ships no
+          # Linux aarch64 Cangjie SDK) and the build proceeds without it. The
+          # warning is emitted here rather than in the download step so it
+          # shows even when a download fails.
+          with_cj=false
+          if [[ "${{ inputs.target_arch }}" == 'x86_64' && "${{ inputs.make_cangjie }}" == 'true' ]]; then
+            with_cj=true
+          fi
+          echo "WITH_CANGJIE=$with_cj" >> "$GITHUB_ENV"
+          if [[ "${{ inputs.target_arch }}" != 'x86_64' && "${{ inputs.make_cangjie }}" == 'true' ]]; then
+            echo "::warning::Cangjie is x86_64 only; skipping the Cangjie bundle for ${{ inputs.target_arch }}"
+          fi
+
       - name: Download source archives
         working-directory: devecostudio
         run: |
@@ -100,6 +128,37 @@ jobs:
 
           wait
 
+          # Optional Cangjie bundle, x86_64 only. The PKGBUILD discovers the
+          # files by name at the repository root, so the original filenames
+          # must be kept. With make_cangjie on, both URLs are required; URLs
+          # without the flag only warn.
+          if [[ "${{ inputs.target_arch }}" == 'x86_64' ]]; then
+            if [[ "${{ inputs.make_cangjie }}" == 'true' ]]; then
+              if [[ -z "${{ inputs.cangjie_plugin_zip_url }}" || -z "${{ inputs.cangjie_sdk_zip_url }}" ]]; then
+                echo "Cangjie: make_cangjie is on but cangjie_plugin_zip_url / cangjie_sdk_zip_url is empty" >&2
+                exit 1
+              fi
+              plugin_url="${{ inputs.cangjie_plugin_zip_url }}"
+              sdk_url="${{ inputs.cangjie_sdk_zip_url }}"
+              plugin_file=$(basename "${plugin_url%%\?*}")
+              sdk_file=$(basename "${sdk_url%%\?*}")
+              case "$plugin_file" in
+                devecostudio-cangjie-plugin-*.zip) ;;
+                *) echo "Cangjie: unexpected plugin filename '$plugin_file'" >&2; exit 1 ;;
+              esac
+              case "$sdk_file" in
+                cangjie-sdk-linux-x64-*.zip) ;;
+                *) echo "Cangjie: unexpected SDK filename '$sdk_file'" >&2; exit 1 ;;
+              esac
+              curl -fL -o "$plugin_file" "$plugin_url" &
+              curl -fL -o "$sdk_file" "$sdk_url" &
+              wait
+              echo "Cangjie bundle: $plugin_file + $sdk_file"
+            elif [[ -n "${{ inputs.cangjie_plugin_zip_url }}" || -n "${{ inputs.cangjie_sdk_zip_url }}" ]]; then
+              echo "::warning::Cangjie URLs were provided but make_cangjie is off - ignoring them"
+            fi
+          fi
+
       - name: Build and package inside archlinux container (x86_64)
         if: inputs.target_arch == 'x86_64'
         env:
@@ -111,6 +170,7 @@ jobs:
           # Everything in this step runs as root inside the container; the
           # container inherits the host's memory + swap (added above).
           docker run --rm -e MAKE_ARCH -e MAKE_DEB -e MAKE_RPM -e MAKE_TARBALL \
+            -e WITH_CANGJIE \
             -v "$GITHUB_WORKSPACE":/work -w /work \
             archlinux:base-devel bash -c '
             set -eo pipefail

@@ -287,6 +287,33 @@ rendering engine to Linux.
 This also means `hvigorw test` (local unit tests run through the previewer)
 cannot pass. It should fails within seconds.
 
+<details>
+<summary><b>Cangjie (仓颉) plugin — opt-in</b></summary>
+<br><ul>
+
+Huawei ships the Cangjie plugin and its SDK only for Windows and macOS, but the
+plugin's jars are host-independent: with both zips present the package builds a
+working Linux variant. Put them in the repository root next to
+`devecostudio-mac.zip`:
+
+- `devecostudio-cangjie-plugin-{mac,windows}-<ver>.zip`
+- `cangjie-sdk-linux-x64-<ver>.zip`
+
+and enable it with `WITH_CANGJIE=true` (PKGBUILD) or `./build.sh --with-cangjie`
+(or the `make_cangjie` CI input plus the two URL inputs). It is off by default
+and x86_64 only — on aarch64 the flag is skipped with a warning, since Huawei
+publishes no Linux aarch64 Cangjie SDK. Enabling it without the zips fails with
+a message naming the missing file.
+
+The build assembles a merged SDK — Huawei's published Linux SDK plus the
+`api/modules` declarations that only the mac/windows bundles carry — and
+installs it as `sdk/default/cangjie/`, together with the plugin as
+`plugins/Cangjie/`. Editing, completion, build, format and lint work;
+**debugging does not**, because Huawei ships no Linux `dap_server` binary.
+
+</ul>
+</details>
+
 ### C/C++ code intelligence
 
 The C++ plugin looks for its language server at a hardcoded path,
