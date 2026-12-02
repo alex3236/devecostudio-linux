@@ -118,32 +118,25 @@ Note: `build.sh` does **not** verify the two Huawei zips (they are `SKIP` in
 The same build can be run in GitHub Actions:
 
 1. **Fork** this repository.
-2. Open the **Actions** tab and pick the workflow for your architecture:
-   **Build DevEco Studio (x86_64)** or **Build DevEco Studio (aarch64)**,
-   then click **Run workflow**.
+2. Open the **Actions** tab, select **Build DevEco Studio PKGBUILD** and click **Run workflow**.
 3. Optionally, "Use workflow from" a tagged release.
-4. Fill in the two download URLs:
+4. Pick **`target_arch`** (`x86_64` or `aarch64`) and fill in the two download URLs:
    - `mac_zip_url` — URL of the Mac zip
    - `cli_zip_url` — URL of the Linux Command Line Tools zip *matching that architecture*
-5. Optionally override the version and checksums (leave empty to keep the defaults):
+5. Optionally override the version (leave empty to keep the PKGBUILD value):
    - `pkgver` — e.g. `6.1.1.280`
-   - `mac_zip_sha256` / `cli_zip_sha256` — SHA256 of the two zips; leave empty to skip verification (the PKGBUILD's `SKIP` default)
 6. Choose which artifacts to build — unchecking one shortens the run, and
    `.rpm` in particular adds the 16 GB swapfile and the slowest step:
-   - `make_arch` (x86_64 only), `make_deb`, `make_rpm`, `make_tarball`
-     (all on by default)
-7. The x86_64 form also offers the optional Cangjie bundle
-   (`make_cangjie` + the two `cangjie_*_zip_url` inputs); it is absent on
-   aarch64 because Huawei publishes no Linux aarch64 Cangjie SDK.
-8. When the run finishes, download the artifact matching your platform:
+   - `make_arch`, `make_deb`, `make_rpm`, `make_tarball` (all on by default)
+7. When the run finishes, download the artifact matching your platform:
    - `devecostudio-arch-x86_64` — Arch package
    - `devecostudio-deb-<arch>` — Debian/Ubuntu package
    - `devecostudio-rpm-<arch>` — Fedora/RHEL package
    - `devecostudio-tarball-<arch>` — for any other distro
 
-Each run builds one architecture (two separate workflows). `aarch64` runs on
-GitHub's ARM runner, where makepkg is not available, so no Arch package is
-produced — on Arch Linux ARM, build locally with `makepkg -si`.
+Each run builds one architecture. `aarch64` runs on GitHub's ARM runner, where
+makepkg is not available, so no Arch package is produced — on Arch Linux ARM,
+build locally with `makepkg -si`.
 
 A GitHub account can use Actions for free on public repositories.
 

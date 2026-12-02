@@ -1040,19 +1040,11 @@ non-privileged containers lack `CAP_SYS_ADMIN`, so `swapon` fails with
 the nfpm rpm packager builds the whole cpio payload in memory and peaks at
 ~16 GB RSS (measured). Instead:
 
-- Two `workflow_dispatch` entry points, `build.yml` (x86_64) and
-  `build-arm64.yml` (aarch64), both calling the shared `_build.yml`
-  (`workflow_call`). The split is not cosmetic: a `workflow_dispatch` form is
-  static — inputs cannot be hidden per choice — so the aarch64 form simply
-  has no `make_arch` and no Cangjie inputs (neither applies there). Keep the
-  job body in `_build.yml` only; the two callers just map their form fields
-  in.
 - the job runs on the host and adds a 14 GB swapfile with sudo
   (`/ci.swap`; `fallocate` — the kernel rejects *sparse* swap files with
   "contains holes"); the host has 15 GB RAM, so the build has ~29 GB.
   Verified: a `docker run` container inherits the host's swap.
-- `target_arch` (a `workflow_call` input now) picks the runner and the build
-  path. `x86_64` keeps the
+- `target_arch` picks the runner and the build path. `x86_64` keeps the
   Arch container: `docker run --rm -v $GITHUB_WORKSPACE:/work archlinux:base-devel`,
   `makepkg -sf` (**no `-c`** — `--clean` removes `pkg/`, which the packaging
   step needs) as a non-root `builder` user, then `/work/build.sh
@@ -1067,14 +1059,14 @@ the nfpm rpm packager builds the whole cpio payload in memory and peaks at
   Arch package is produced for aarch64 — Arch Linux ARM users run `makepkg -si`.
 - nfpm on the ARM runner comes from the matching static release
   (`nfpm_2.47.0_Linux_arm64.tar.gz`).
-- `MAC_ZIP_SHA256` / `CLI_ZIP_SHA256` optionally pin the two Huawei zips
-  (the PKGBUILD defaults them to `SKIP`). They are exported to the job and
-  passed into the container with `docker run -e`. (Previously the workflow
-  `sed`-ed the `sha256sums` array by line number — fragile, and wrong as
-  soon as the array became arch-conditional.)
+- The two Huawei zips are **not** checksum-verified in CI (the PKGBUILD's
+  `SKIP` stands): Huawei re-issues the same version with different bytes and
+  the links expire, so a pinned sum only ever breaks the run. CI used to
+  expose `MAC_ZIP_SHA256`/`CLI_ZIP_SHA256` inputs — removed. The PKGBUILD
+  still honours those environment variables for a local reproducible build.
 
-The run is trimmed by boolean inputs — `make_arch` (x86_64 form only),
-`make_deb`, `make_rpm`, `make_tarball` (all on by default):
+The run is trimmed by four boolean inputs — `make_arch`, `make_deb`,
+`make_rpm`, `make_tarball` (all on by default):
 
 - `make_arch=false` adds `makepkg --noarchive`: the Arch package is not
   needed, only the staging tree the other formats are made from, so the
