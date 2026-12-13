@@ -385,6 +385,39 @@ XWayland/GLX and works. Opt out with `DEVECO_DISABLE_X11_WORKAROUND=1`
 (CEF pages then break). The IDE may also have persisted
 `ide.browser.jcef.gpu.disable=true` in its registry from a crash episode.
 
+### Native Wayland / Vulkan rendering (#21)
+
+The X11/OpenGL path can also produce black repaint rectangles on accelerated
+NVIDIA systems: hovering or any other UI update clears part of the window.
+This is distinct from the llvmpipe case, so `glxinfo` reports a working GPU and
+the automatic software fallback does not engage. Disabling Java2D OpenGL FBOs
+does not fix it, nor does upgrading only the NVIDIA driver.
+
+`DEVECO_RENDER_MODE=vulkan` provides an opt-in native-Wayland path. It retains
+`WAYLAND_DISPLAY`, skips the XWayland HiDPI overlay, and passes:
+
+```text
+-Dawt.toolkit.name=WLToolkit
+-Dsun.java2d.opengl=false
+-Dsun.java2d.vulkan=true
+-Dskiko.renderApi=VULKAN
+-Djcef.remote.enabled=true
+-Djcef.forceDeviceScaleFactor=1
+```
+
+Remote off-screen JCEF is necessary here: Huawei's project wizard requests a
+windowed browser on Linux, which either hits `WLComponentPeer.applyShape()` on
+older JBR builds or detaches the web contents from the dialog. With remote JCEF,
+the default device scale can instead render only the upper-left quarter of the
+dialog; scale 1 keeps the viewport, bitmap, and mouse coordinates consistent.
+
+The complete path was verified on Fedora/GNOME Wayland with an RTX 4070 Ti
+SUPER and JBR 25.0.5.1-b635.117. Set `DEVECOSTUDIO_JDK=/path/to/jbr` to select
+that runtime without replacing the bundled one. Vulkan remains opt-in because
+it is not the default backend for this IntelliJ 261-based DevEco release. An
+explicit `DEVECO_UI_SCALE` still works; non-Wayland sessions warn and use
+`auto` instead.
+
 ### Software rendering (LLVMpipe) and `DEVECO_RENDER_MODE`
 
 With the vendor DRM driver absent, Mesa falls back to llvmpipe and the GL
