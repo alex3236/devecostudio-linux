@@ -301,6 +301,14 @@ PKGBUILD 解压 Mac DMG，取出平台无关的部分，然后用 IntelliJ IDEA 
 
 如需关闭，请设置 `DEVECO_DISABLE_JCEF_HEADLESS=1`。
 
+如果 NVIDIA 显卡在界面更新或鼠标悬停时出现黑块（[#21](https://github.com/alex3236/devecostudio-linux/issues/21)），可以尝试原生 Wayland + Vulkan：
+
+    DEVECO_RENDER_MODE=vulkan devecostudio
+
+该模式会保留 `WAYLAND_DISPLAY`，启用 Java2D/Skiko Vulkan 和 JCEF 远程离屏渲染，并将 JCEF 设备缩放设为 1，避免离屏网页只显示在对话框左上角。自动 HiDPI 注入在此模式下关闭，因为原生 Wayland 会从合成器获取缩放；仍可通过 `DEVECO_UI_SCALE` 显式覆盖。
+
+此模式已在 JBR 25.0.5.1 上验证。旧版打包运行时可能仍有 Wayland 对话框兼容问题，可通过 `DEVECOSTUDIO_JDK=/path/to/jbr` 指定新版 JetBrains Runtime。非 Wayland 会话会警告并回退到 `auto`，现有默认渲染模式不变。
+
 ### 软件渲染（LLVMpipe）
 
 当厂商 DRM 驱动加载失败时，Mesa 会回退到 CPU 光栅化。

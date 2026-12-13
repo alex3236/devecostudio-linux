@@ -2,6 +2,13 @@
 export _JAVA_AWT_WM_NONREPARENTING=1
 # Emulator uses the Qt xcb platform plugin (no wayland build shipped)
 export QT_QPA_PLATFORM=xcb
+# Native Wayland handles display scaling itself and must retain
+# WAYLAND_DISPLAY, so select the rendering mode before either setup.
+_render_mode="${DEVECO_RENDER_MODE:-auto}"
+if [[ "$_render_mode" == "vulkan" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+  printf 'DEVECO_RENDER_MODE=vulkan requires Wayland; using auto instead\n' >&2
+  _render_mode=auto
+fi
 # XWayland reports monitor scale 1.0 to JBR, so the IDE locks UI scale to
 # 1.0 — too small on HiDPI. Inject the compositor's real scale (wlr-randr,
 # needs WAYLAND_DISPLAY so run it before unsetting it) as -Dide.ui.scale.
@@ -11,8 +18,10 @@ case "${DEVECO_UI_SCALE:-auto}" in
   off) ;;
   auto)
     _cs=""
-    command -v wlr-randr >/dev/null 2>&1 && \
-      _cs=$(wlr-randr 2>/dev/null | awk '/Scale:/{print $2; exit}')
+    if [[ "$_render_mode" != "vulkan" ]]; then
+      command -v wlr-randr >/dev/null 2>&1 && \
+        _cs=$(wlr-randr 2>/dev/null | awk '/Scale:/{print $2; exit}')
+    fi
     if [[ "$_cs" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
       _hidpi_scale=$(LC_ALL=C awk -v s="$_cs" 'BEGIN{ q=int(s*4+0.5)/4; if (q<1.0) q=1.0; printf "%.2f", q }')
     fi
@@ -35,9 +44,9 @@ if [[ -n "$_hidpi_scale" ]]; then
     printf 'Unable to create the HiDPI vmoptions overlay in %s\n' "$_cfg" >&2
   fi
 fi
-# JCEF GPU process crashes under Wayland; use the X11 backend by default
-# (DEVECO_DISABLE_X11_WORKAROUND=1 to keep Wayland).
-if [[ "${DEVECO_DISABLE_X11_WORKAROUND:-0}" != "1" ]]; then
+# JCEF GPU process crashes under its default Wayland backend; use X11 unless
+# native Wayland is explicitly requested. Vulkan mode needs native Wayland.
+if [[ "$_render_mode" != "vulkan" && "${DEVECO_DISABLE_X11_WORKAROUND:-0}" != "1" ]]; then
   unset WAYLAND_DISPLAY
   export GDK_BACKEND=x11
 fi
@@ -45,7 +54,10 @@ fi
 # vendor DRM driver fails to load, Mesa falls back to llvmpipe and that path
 # paints the first frame, then clears the window to black on every repaint
 # (hovering a button is enough). Detect CPU rasterization and keep both off
-# GL there. DEVECO_RENDER_MODE: auto (detect, default), software, or gl.
+# GL there. DEVECO_RENDER_MODE: auto (detect, default), software, gl, or vulkan.
+# The opt-in Vulkan mode also fixes NVIDIA repaint corruption (#21). Remote
+# JCEF avoids native Wayland child-window issues; scale 1 keeps its viewport,
+# backing image, and input coordinates aligned on HiDPI displays.
 _software_gl() {
   if command -v glxinfo >/dev/null 2>&1; then
     local out
@@ -57,14 +69,24 @@ _software_gl() {
   ! compgen -G '/dev/dri/renderD*' >/dev/null
 }
 _RENDER_ARGS=()
-case "${DEVECO_RENDER_MODE:-auto}" in
+case "$_render_mode" in
   software) _RENDER_ARGS=("-Dskiko.renderApi=SOFTWARE" "-Dsun.java2d.opengl=false") ;;
   gl) ;;
+  vulkan)
+    _RENDER_ARGS=(
+      "-Dawt.toolkit.name=WLToolkit"
+      "-Dsun.java2d.opengl=false"
+      "-Dsun.java2d.vulkan=true"
+      "-Dskiko.renderApi=VULKAN"
+      "-Djcef.remote.enabled=true"
+      "-Djcef.forceDeviceScaleFactor=1"
+    )
+    ;;
   auto)
     _software_gl && _RENDER_ARGS=("-Dskiko.renderApi=SOFTWARE" "-Dsun.java2d.opengl=false")
     ;;
   *)
-    printf 'Ignoring invalid DEVECO_RENDER_MODE=%q (expected auto, software, or gl)\n' \
+    printf 'Ignoring invalid DEVECO_RENDER_MODE=%q (expected auto, software, gl, or vulkan)\n' \
       "$DEVECO_RENDER_MODE" >&2
     ;;
 esac

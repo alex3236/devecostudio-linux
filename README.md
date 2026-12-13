@@ -340,6 +340,23 @@ default to fix blank CEF pages in some environments.
 
 To opt out, set `DEVECO_DISABLE_JCEF_HEADLESS=1`.
 
+If UI updates or hovering cause black repaint rectangles on NVIDIA GPUs
+([#21](https://github.com/alex3236/devecostudio-linux/issues/21)), try native
+Wayland with Vulkan:
+
+    DEVECO_RENDER_MODE=vulkan devecostudio
+
+This mode retains `WAYLAND_DISPLAY`, enables Java2D/Skiko Vulkan and remote
+off-screen JCEF, and fixes the JCEF device scale at 1 so the browser viewport,
+backing image, and input coordinates stay aligned on HiDPI displays. Automatic
+HiDPI injection is skipped because native Wayland obtains scale from the
+compositor; an explicit `DEVECO_UI_SCALE` still takes effect.
+
+This mode was tested with JBR 25.0.5.1. Older bundled runtimes may still have
+Wayland dialog compatibility issues; set `DEVECOSTUDIO_JDK=/path/to/jbr` to use
+a newer JetBrains Runtime. Non-Wayland sessions warn and fall back to `auto`.
+The existing default rendering mode is unchanged.
+
 ### Software rendering (LLVMpipe)
 
 When the vendor DRM driver fails to load, Mesa falls back to CPU
